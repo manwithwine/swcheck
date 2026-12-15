@@ -1,204 +1,343 @@
 import os
-import tkinter as tk
+import time
+import warnings
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
+
+try:
+    from cryptography.utils import CryptographyDeprecationWarning
+    warnings.filterwarnings("ignore", category=CryptographyDeprecationWarning, module=r"paramiko(?:\..*)?$")
+except ImportError:
+    pass
 
 from dotenv import load_dotenv
-from tkinter import simpledialog
-
+from app_paths import ENV_FILE, IP_FILE
 from classes.device import Device
-from classes.parser import LogParser
-from classes.excel_handler import ExcelHandler
-from classes.cleanup_output import OutputCleaner
-from classes.cleanup_signal_output import SignalOutputCleaner
-from classes.parser_signal import SignalLogParser
+from classes.credentials import credential_pairs
+from classes.diagnostics import DebugRecorder
+from classes.excel_handler import DEVICE_STATUS_CHECKED, DEVICE_STATUS_NOT_POLLED, ExcelHandler
+from classes.reason_codes import COMMAND_FAILED, PARSER_FAILED, UNSUPPORTED_VENDOR
+from classes.vendors import detect_driver, get_driver
+from classes.vendors.base import VendorCommandError, VendorParserError
 
-# Load environment variables from a .env file
-load_dotenv()
-
-def read_ip_addresses(file_path):
-    with open(file_path, "r") as file:
-        return file.readlines()
+load_dotenv(dotenv_path=ENV_FILE)
 
 
-def main():
+def read_ip_addresses(file_path=IP_FILE):
+    path = Path(file_path)
+    if not path.exists():
+        return []
+    return [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
-    checked = 0
-    skipped = 0
 
-    # Read IP addresses from the file
-    ip_addresses = read_ip_addresses("ip.txt")
-    if not ip_addresses:
-        print("Отсутствуют ip адреса в ip.txt")
-        return
+def _skipped(ip, code, error, driver=None, hostname=None):
+    return {"ip": ip, "status": "skipped", "reason_code": code,
+            "vendor": getattr(driver, "display_name", None), "local_host": hostname, "error": error}
 
-    # Initialize the Excel handler
-    excel_handler = ExcelHandler("com_table.xlsx")
-    all_logs = {}
-    signal_logs = {}
 
-    # Retrieve credentials from environment variables
-    default_username = os.getenv("DEVICE_USERNAME", "login")
-    default_password = os.getenv("DEVICE_PASSWORD", "password")
+class RunCancelled(RuntimeError):
+    """Проверка остановлена пользователем."""
 
-    root = tk.Tk()
-    root.withdraw()  # Hide the main window
-    icon_path = os.path.join(os.path.dirname(__file__), 'Icon1.ico')
-    root.iconbitmap(default=icon_path)
-    root.attributes('-toolwindow', True)
-    root.geometry("400x150")
 
-    # Collect and clean logs for each device
-    for ip in ip_addresses:
-        ip = ip.strip()  # Strip newline and spaces
-        if not ip:
+def _collect(device, driver, debug, on_command=None):
+    snapshot = driver.collect(device, debug=debug, on_command=on_command)
+    return {
+        "ip": device.ip, "status": "checked", "reason_code": "OK", "vendor": snapshot.vendor,
+        "lldp": snapshot.lldp, "signals": snapshot.signals,
+        "interface_status": snapshot.interfaces, "local_host": snapshot.hostname,
+        "error": "; ".join(snapshot.warnings),
+    }
+
+
+def process_device(ip, credentials, debug=None, vendor_hint=None, on_stage=None, cancel_event=None, on_vendor=None):
+    """Подключение, определение вендора и сбор данных с одного устройства.
+
+    vendor_hint — вендор из листа Devices прошлого результата. С ним этап
+    определения (до трёх probe-команд) пропускается. Если команды
+    известного драйвера не прошли (например, IP теперь у другого
+    устройства), вендор определяется заново и сбор повторяется один раз.
+    """
+    def stage(text):
+        if on_stage:
+            on_stage(ip, text)
+
+    if cancel_event is not None and cancel_event.is_set():
+        return {"ip": ip, "status": "cancelled", "reason_code": None, "error": "остановлено"}
+
+    device = None
+    last_error = ""
+    last_reason = None
+
+    stage("Подключение по SSH")
+    for username, password in credentials:
+        candidate = Device(ip, username=username, password=password)
+        if candidate.connect():
+            device = candidate
+            break
+        last_error = candidate.last_error or "неизвестная ошибка"
+        last_reason = candidate.last_reason_code
+        if debug:
+            debug.error(ip, "connect", f"{last_reason}: {last_error}")
+
+    if device is None:
+        return _skipped(ip, last_reason, last_error)
+
+    def on_command(role, command):
+        stage(f"Сбор: {command}")
+
+    def collect(driver):
+        if on_vendor:
+            on_vendor(ip, driver.display_name)
+        return _collect(device, driver, debug, on_command)
+
+    driver = get_driver(vendor_hint) if vendor_hint else None
+    try:
+        if driver:
+            try:
+                return collect(driver)
+            except VendorCommandError as exc:
+                if debug:
+                    debug.error(ip, "vendor_hint", f"{driver.display_name} из прошлого run не подошёл: {exc}")
+                cached = driver
+                stage("Определение вендора")
+                driver = detect_driver(device, debug=debug)
+                if not driver or driver.vendor_id == cached.vendor_id:
+                    raise
+        else:
+            stage("Определение вендора")
+            driver = detect_driver(device, debug=debug)
+        if not driver:
+            return _skipped(ip, UNSUPPORTED_VENDOR, "Неподдерживаемый или неопределённый вендор")
+        return collect(driver)
+    except VendorCommandError as exc:
+        return _skipped(ip, COMMAND_FAILED, str(exc), driver, exc.hostname)
+    except VendorParserError as exc:
+        return _skipped(ip, PARSER_FAILED, str(exc), driver, exc.hostname)
+    except Exception as exc:
+        if debug:
+            debug.error(ip, "unexpected", str(exc))
+        return _skipped(ip, COMMAND_FAILED, str(exc), driver)
+    finally:
+        device.disconnect()
+
+
+NOT_POLLED_STATUS = "not_polled"
+
+
+def _clean(value):
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def load_known_devices(*paths):
+    """IP -> {"hostname", "vendor"} из листа Devices предыдущих результатов.
+
+    Используется для трёх вещей:
+      * связи недоступного сейчас устройства получают его причину
+        (DEVICE_UNREACHABLE/SSH_AUTH_FAILED), а не LLDP_MISSING;
+      * retry опрашивает только устройства, нужные для строк Problems;
+      * известный вендор позволяет пропустить определение вендора.
+    Первый файл в списке имеет приоритет.
+    """
+    import pandas as pd
+
+    known = {}
+    for path in paths:
+        if not path or not Path(path).exists():
             continue
-
-        print(f"Подключение к устройству с IP: {ip}")
-        device = Device(ip, username=default_username, password=default_password)
-
-        while True:
-            # Establish connection and detect vendor
-            if device.connect():
-                print(f"Успешное подключение к {ip}. Определение вендора...")
-
-                device.detect_vendor()
-
-                # Define commands for each vendor
-                commands = {
-                    "Huawei": ["screen-length 0 temporary", "display sysname", "display lldp neighbor brief",
-                               "display interface transceiver brief"],
-                    "Cisco": ["terminal length 0", "show hostname", "show lldp neighbors",
-                              "sh int transceiver det | exclude present"],
-                    "B4COM": ["terminal length 0", "show hostname", "show lldp neighbors",
-                              "sh int transceiver"],
-                    "B4TECH": ["terminal length 0", "show run | i hostname", "show lldp neigh br",
-                               "sh transceiver detail"],
-                }
-
-                # Execute the commands for the detected vendor
-                if device.vendor in commands:
-                    print(f"Выполнение команд для {device.vendor}...")
-                    raw_logs = device.execute_commands(commands[device.vendor])
-
-                    cleaned_logs = {}
-                    signal_log_parts = []
-
-                    # Process each command's output
-                    for idx, (command, output) in enumerate(raw_logs.items()):
-                        cleaned_output = OutputCleaner.cleanup_output(device.vendor, output)
-
-                        # Cleaned logs: Add cleaned output of the 2nd and 3rd commands
-                        if idx in {1, 2}:  # Commands 2nd and 3rd
-                            cleaned_logs[command] = cleaned_output
-
-                        # Signal logs: Add raw output of the 2nd and 4th commands
-                        if idx in {1, 3}:  # Commands 2nd and 4th
-                            raw_signal_log = f"{output}"
-                            cleaned_signal_log = SignalOutputCleaner.cleanup_signal_output(device.vendor,
-                                                                                           raw_signal_log)
-                            signal_log_parts.append(cleaned_signal_log)
-
-                    # Store cleaned logs and signal logs separately per device and vendor
-                    if device.vendor not in all_logs:
-                        all_logs[device.vendor] = {}
-                    all_logs[device.vendor][ip] = "\n".join(cleaned_logs.values())
-
-                    signal_logs[ip] = "\n".join(signal_log_parts)
-
-                # Disconnect the device after processing
-                device.disconnect()
-                print(f"Разъединение от {ip}")
-                checked += 1
-                # Notify success
-                try:
-                    import tkinter
-                    from tkinter import _default_root
-                    import builtins
-
-                    builtins.last_event_was_skipped = False
-                    if hasattr(_default_root, 'after'):
-                        _default_root.after(0, lambda: _default_root.event_generate('<<DeviceChecked>>'))
-                except Exception:
-                    pass
-
-                break
-
-            else:  # Connection failed
-                print(f"Не удалось подключиться к устройству: {ip}.")
-
-                # Skip device if the failure is not due to authentication
-                if "Authentication failed" not in device.last_error:
-                    print(f"Пропускаем устройство {ip}.")
-                    skipped += 1
-
-                    # Notify skip
-                    try:
-                        import tkinter
-                        from tkinter import _default_root
-                        import builtins
-
-                        builtins.last_event_was_skipped = True
-                        if hasattr(_default_root, 'after'):
-                            _default_root.after(0, lambda: _default_root.event_generate('<<DeviceChecked>>'))
-                    except Exception:
-                        pass
-
-                    break
-
-                    # If authentication failed, ask for new credentials
-                choice = simpledialog.askstring(
-                    "Аутентификация не прошла",
-                    f"Указать новые данные (y) или пропустить (s) для устройства - {ip}:", parent=root
-                )
-                if not choice or choice.lower() == "s":
-                    break  # Skip this device
-                elif choice.lower() == "y":
-                    device.username = simpledialog.askstring("L", "Введите логин:", parent=root)
-                    device.password = simpledialog.askstring("P", "Введите пароль:", show="*", parent=root)
-
-    if not all_logs:
-        print("Логи не собраны.")
-        return
-
-    # Parse logs and prepare data for Excel
-    parsed_data = []
-    for vendor, logs in all_logs.items():
-        for ip, log_content in logs.items():
-            lines = log_content.splitlines()
-            if vendor == "Cisco":
-                parsed_data.extend(LogParser.parse_cisco_logs(lines))
-            elif vendor == "Huawei":
-                parsed_data.extend(LogParser.parse_huawei_logs(lines))
-            elif vendor == "B4COM":
-                parsed_data.extend(LogParser.parse_b4com_logs(lines))
-            elif vendor == "B4TECH":
-                parsed_data.extend(LogParser.parse_b4tech_logs(lines))
-
-    if not parsed_data:
-        print("Отсутствуют данные для парсинга.")
-        return
-
-    # Parse signal logs
-    parsed_signal_data = []
-    for ip, log_content in signal_logs.items():
-        vendor = next((v for v, d in all_logs.items() if ip in d), None)
-
-        if not vendor:
-            print(f"Вендор не определен для: {ip}. Устройство пропущено.")
+        try:
+            from classes import result_io
+            devices = result_io.read_sheet(path, "devices")
+            if devices is None:
+                continue
+        except Exception as exc:
+            print(f"Не удалось прочитать Devices из {path}: {exc}")
             continue
+        for row in devices.to_dict("records"):
+            ip = _clean(row.get("ip_address"))
+            if not ip:
+                continue
+            item = known.setdefault(ip, {"hostname": None, "vendor": None})
+            item["hostname"] = item["hostname"] or _clean(row.get("hostname"))
+            # "checked"/"not_polled" — файлы прошлых версий, остальное — текущий текст.
+            if row.get("status") in ("checked", NOT_POLLED_STATUS, DEVICE_STATUS_CHECKED, DEVICE_STATUS_NOT_POLLED):
+                item["vendor"] = item["vendor"] or _clean(row.get("vendor"))
+    return known
 
-        lines = log_content.splitlines()
-        if vendor == "Huawei":
-            parsed_signal_data.extend(SignalLogParser.parse_huawei_signal_logs(lines))
-        elif vendor == "B4COM":
-            parsed_signal_data.extend(SignalLogParser.parse_b4com_signal_logs(lines))
-        # elif vendor == "Cisco":
-        #     parsed_signal_data.extend(SignalLogParser.parse_cisco_signal_logs(lines))
 
-    # Populate Excel
-    result_file = excel_handler.populate_and_compare(parsed_data, parsed_signal_data)
+def load_known_hosts(*paths):
+    """Совместимость: IP -> hostname."""
+    return {ip: item["hostname"] for ip, item in load_known_devices(*paths).items() if item["hostname"]}
+
+
+def retry_targets(ips, problem_rows, known):
+    """IP, которые нужно опросить для retry.
+
+    Нужны устройства, встречающиеся в строках Problems с любой стороны
+    (local — сама проверка, remote — проверка развёрнутых строк и
+    подсказки). IP без известного hostname опрашиваются всегда: иначе
+    можно молча пропустить нужное устройство.
+    """
+    from classes.interface_matcher import canonical_host
+
+    needed = set()
+    for row in problem_rows:
+        for column in ("local_host", "remote_host"):
+            host = canonical_host(row.get(column))
+            if host:
+                needed.add(host)
+    selected = []
+    for ip in ips:
+        host = canonical_host((known.get(ip) or {}).get("hostname"))
+        if host is None or host in needed:
+            selected.append(ip)
+    return selected
+
+
+def main(com_table_path, progress_callback=None, retry_only=False, workers=6, ip_file=IP_FILE,
+         debug=False, debug_dir=None, output_dir=None, output_name=None, hosts_hint_file=None,
+         retry_all_devices=False, use_vendor_cache=True, event_callback=None, cancel_event=None):
+    """Полный прогон: опрос устройств -> сравнение -> Excel.
+
+    event_callback(dict) — события для живой таблицы GUI:
+      {"type": "plan", "ips": [...]}                    — список к опросу;
+      {"type": "stage", "ip", "text"}                   — текущий этап устройства;
+      {"type": "done", "ip", "result", "elapsed"}       — устройство обработано.
+    cancel_event (threading.Event) — остановка: новые устройства не берутся,
+    начатые доходят до конца, затем RunCancelled. Excel не создаётся.
+    """
+    def emit(event):
+        if event_callback:
+            event_callback(event)
+
+    ips = read_ip_addresses(ip_file)
+    if not ips:
+        print(f"Отсутствуют IP-адреса в {ip_file}")
+        return None, 0, 0
+
+    known = load_known_devices(com_table_path, hosts_hint_file)
+    all_ips = list(ips)
+    if retry_only and not retry_all_devices:
+        excel = ExcelHandler(com_table_path, retry_only=True)
+        selected = retry_targets(ips, excel.load_source_dataframe().to_dict("records"), known)
+        if len(selected) < len(ips):
+            print(f"Retry: опрашиваются {len(selected)} из {len(ips)} устройств (только нужные для Problems)")
+        ips = selected
+        if not ips:
+            print("Retry: нет устройств, связанных со строками Problems")
+            return None, 0, 0
+    credentials = credential_pairs()
+    if not credentials:
+        raise RuntimeError("Не заданы DEVICE_USERNAME/DEVICE_PASSWORD")
+
+    recorder = None
+    if debug:
+        recorder = DebugRecorder(debug_dir) if debug_dir else DebugRecorder.create_for_input(com_table_path)
+        recorder.write_run_metadata(input=str(Path(com_table_path).resolve()), ips=ips, retry_only=retry_only, workers=workers)
+        print(f"DEBUG: raw CLI-output сохраняется в {recorder.run_dir}")
+
+    workers = max(1, min(int(workers), 16, len(ips)))
+    print(f"Устройств: {len(ips)}; параллельных SSH-сессий: {workers}")
+    emit({"type": "plan", "ips": list(ips),
+          "hosts": {ip: (known.get(ip) or {}).get("hostname") for ip in ips}})
+    results = []
+    checked = skipped = done = 0
+    started = {}
+
+    def run_one(ip):
+        started[ip] = time.monotonic()
+        return process_device(
+            ip, credentials, recorder,
+            (known.get(ip) or {}).get("vendor") if use_vendor_cache else None,
+            on_stage=lambda dev_ip, text: emit({"type": "stage", "ip": dev_ip, "text": text}),
+            on_vendor=lambda dev_ip, vendor: emit({"type": "vendor", "ip": dev_ip, "vendor": vendor}),
+            cancel_event=cancel_event,
+        )
+
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="swcheck") as pool:
+        future_map = {pool.submit(run_one, ip): ip for ip in ips}
+        for future in as_completed(future_map):
+            ip = future_map[future]
+            if future.cancelled():
+                continue
+            result = future.result()
+            emit({"type": "done", "ip": ip, "result": result,
+                  "elapsed": time.monotonic() - started.get(ip, time.monotonic())})
+            if result["status"] == "cancelled":
+                continue
+            results.append(result); done += 1
+            if cancel_event is not None and cancel_event.is_set():
+                for other in future_map:
+                    other.cancel()
+            if result["status"] == "checked":
+                checked += 1; print(f"[OK] {ip} · {result.get('vendor', 'Unknown')}")
+            else:
+                skipped += 1; print(f"[SKIP] {ip} · {result.get('reason_code')} · {result.get('error', 'ошибка')}")
+            if progress_callback:
+                progress_callback(done, len(ips), ip, result["status"])
+
+    if cancel_event is not None and cancel_event.is_set():
+        print(f"Проверка остановлена пользователем: обработано {done} из {len(ips)}")
+        raise RunCancelled(f"Остановлено пользователем: обработано {done} из {len(ips)} устройств")
+
+    for result in results:
+        known_host = (known.get(result["ip"]) or {}).get("hostname")
+        if result["status"] != "checked" and not result.get("local_host") and known_host:
+            result["local_host"] = known_host
+            result["error"] = f"{result.get('error', '')} (hostname из предыдущего результата)".strip()
+
+    # Устройства, пропущенные retry, переносятся в Devices с прошлыми
+    # hostname/vendor: следующий retry сможет снова отфильтровать IP.
+    polled = {result["ip"] for result in results}
+    carried = [
+        {"ip": ip, "status": NOT_POLLED_STATUS, "reason_code": "OK",
+         "local_host": (known.get(ip) or {}).get("hostname"),
+         "vendor": (known.get(ip) or {}).get("vendor"),
+         "error": "не требовался для retry (данные из прошлого результата)"}
+        for ip in all_ips if ip not in polled
+    ]
+
+    parsed_data, parsed_signal_data, interface_status_data = [], [], {}
+    for result in results:
+        if result["status"] != "checked":
+            continue
+        parsed_data.extend(result.get("lldp", [])); parsed_signal_data.extend(result.get("signals", []))
+        if result.get("interface_status"):
+            interface_status_data[result["ip"]] = result["interface_status"]
+
+    excel = ExcelHandler(com_table_path, retry_only=retry_only, output_dir=output_dir, output_name=output_name)
+    result_file = excel.populate_and_compare(parsed_data, parsed_signal_data, interface_status_data, device_results=results + carried)
     print(f"Результат сохранен в файл {result_file}")
     return result_file, checked, skipped
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+    parser = argparse.ArgumentParser(description="SWCHECK network connectivity checker")
+    parser.add_argument("com_table", help="com_table.xlsx или предыдущий com_result_vN.xlsx")
+    parser.add_argument("--retry-problems", action="store_true", help="Проверить только лист Problems предыдущего результата")
+    parser.add_argument("--workers", type=int, default=6, help="Параллельные SSH-сессии (1-16, default: 6)")
+    parser.add_argument("--ips", default=str(IP_FILE), help="Файл со списком IP-адресов")
+    parser.add_argument("--debug", action="store_true", help="Сохранить raw CLI-output в <папка input>/swcheck_debug/<timestamp>/")
+    parser.add_argument("--publish-gitlab", action="store_true", help="Опубликовать завершённый прогон в настроенный GitLab")
+    parser.add_argument("--project-name", help="Имя проекта SWCHECK; по умолчанию имя каталога input-файла")
+    parser.add_argument("--retry-all-devices", action="store_true",
+                        help="При --retry-problems опрашивать все IP, а не только нужные для Problems")
+    parser.add_argument("--no-vendor-cache", action="store_true",
+                        help="Не брать вендора из прошлого результата, всегда определять заново")
+    args = parser.parse_args()
+
+    result_file, checked, skipped = main(args.com_table, retry_only=args.retry_problems, workers=args.workers,
+                                         ip_file=args.ips, debug=args.debug,
+                                         retry_all_devices=args.retry_all_devices,
+                                         use_vendor_cache=not args.no_vendor_cache)
+    if args.publish_gitlab and result_file:
+        from classes.integrations import load_integrations, publish_run
+        from classes.project_context import ProjectContext
+        settings = load_integrations().get("gitlab", {})
+        if not settings.get("enabled"):
+            raise RuntimeError("GitLab integration отключена в настройках")
+        published = publish_run(settings, result_file, ProjectContext.from_input(args.com_table, args.project_name),
+                                retry=args.retry_problems, checked=checked, skipped=skipped)
+        print(f"GitLab package: {published['package_name']} / {published['package_version']}")
+        if published.get("issue_iid"):
+            print(f"GitLab issue: #{published['issue_iid']}")

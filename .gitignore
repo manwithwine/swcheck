@@ -1,0 +1,18 @@
+# Секреты и локальные данные пользователя
+.env
+integrations.json
+gitlab_state.json
+swcheck_config.json
+ip.txt
+projects/
+swcheck_debug/
+com_result_v*.xlsx
+
+# Сборка
+build/
+dist/
+__pycache__/
+*.pyc
+screens/
+.venv/
+.venv-build/

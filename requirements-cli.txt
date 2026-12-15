@@ -1,0 +1,7 @@
+# Зависимости для работы через CLI (main.py, swcheck_cli.py) — без GUI.
+# Python 3.11 или 3.12 (pandas 2.2.1 не ставится на 3.13).
+netmiko==4.3.0
+openpyxl==3.1.2
+pandas==2.2.1
+paramiko==3.4.0
+python-dotenv==1.0.1
