@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app_paths import WORKSPACES_DIR
+from classes.i18n import tr
 from classes.project_context import slugify as _slugify
 
 
@@ -181,7 +182,7 @@ class WorkspaceManager:
         key = slugify(name)
         path = self.root / key
         if path.exists():
-            raise FileExistsError(f"Объект '{name}' уже существует")
+            raise FileExistsError(tr("Объект '{name}' уже существует").format(name=name))
         path.mkdir(parents=True)
         ws = Workspace(key=key, name=name.strip(), path=path)
         ws.source_dir.mkdir(parents=True, exist_ok=True)

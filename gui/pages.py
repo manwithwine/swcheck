@@ -1,6 +1,8 @@
 """Экраны: Проверка (подготовка + живой прогон), Результат, История."""
 from __future__ import annotations
 
+from classes.i18n import get_language, tr
+
 import time
 from datetime import datetime
 from pathlib import Path
@@ -14,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from gui import data, theme
+from classes.report_translations import display_report_text
 from gui.widgets import (
     Card, FlowLayout, KpiTile, Pill, ProblemsChart, StackedBar, TwoLineButton, big_number, breakable, button, label,
     repolish, set_tone,
@@ -49,6 +52,8 @@ def _scroll(widget: QWidget) -> QScrollArea:
 
 def _plural(n: int, one: str, few: str, many: str) -> str:
     n = abs(int(n))
+    if get_language() == 'en':
+        return tr(one if n == 1 else many)
     if n % 10 == 1 and n % 100 != 11:
         return one
     if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
@@ -95,20 +100,20 @@ class CheckPage(QWidget):
         self._columns = None
 
         self.ip_pill = Pill()
-        card = Card("Устройства", self.ip_pill)
-        self.ip_count = big_number("0", "IP-адресов")
+        card = Card(tr('Устройства'), self.ip_pill)
+        self.ip_count = big_number("0", tr('IP-адресов'))
         self.ip_list = label("", "mono", wrap=True)
         self.ip_vendors = label("", "small", wrap=True)
         card.body.addWidget(self.ip_count)
         card.body.addWidget(self.ip_list)
         card.body.addWidget(self.ip_vendors)
         card.body.addStretch()
-        card.body.addWidget(button("Изменить список", None, self.edit_ips), 0, Qt.AlignLeft)
+        card.body.addWidget(button(tr('Изменить список'), None, self.edit_ips), 0, Qt.AlignLeft)
         self.card_devices = card
 
         self.table_pill = Pill()
-        card = Card("Ожидаемая коммутация", self.table_pill)
-        self.table_count = big_number("0", "связей")
+        card = Card(tr('Ожидаемая коммутация'), self.table_pill)
+        self.table_count = big_number("0", tr('связей'))
         self.table_meta = label("", "small", wrap=True)
         self.table_note = label("", "small", wrap=True)
         self.table_note.setObjectName("Note")
@@ -117,54 +122,54 @@ class CheckPage(QWidget):
         card.body.addWidget(self.table_note)
         card.body.addStretch()
         row = QHBoxLayout()
-        row.addWidget(button("Заменить", None, self.choose_table))
-        row.addWidget(button("Создать из ИК / КЖ", None, self.import_table))
+        row.addWidget(button(tr('Заменить'), None, self.choose_table))
+        row.addWidget(button(tr('Создать из ИК / КЖ'), None, self.import_table))
         row.addStretch()
         card.body.addLayout(row)
         self.card_table = card
 
         self.access_pill = Pill()
-        card = Card("Доступ", self.access_pill)
-        self.access_count = big_number("0", "пар логин/пароль")
+        card = Card(tr('Доступ'), self.access_pill)
+        self.access_count = big_number("0", tr('пар логин/пароль'))
         self.access_meta = label("", "small", wrap=True)
         card.body.addWidget(self.access_count)
         card.body.addWidget(self.access_meta)
-        card.body.addWidget(label("Резервная пара пробуется, если основная не подошла", "small", wrap=True))
+        card.body.addWidget(label(tr('Резервная пара пробуется, если основная не подошла'), "small", wrap=True))
         card.body.addStretch()
-        card.body.addWidget(button("Изменить", None, self.edit_access), 0, Qt.AlignLeft)
+        card.body.addWidget(button(tr('Изменить'), None, self.edit_access), 0, Qt.AlignLeft)
         self.card_access = card
 
-        run = Card("Запуск", spacing=16, margins=(22, 20, 22, 20))
+        run = Card(tr('Запуск'), spacing=16, margins=(22, 20, 22, 20))
         buttons = QHBoxLayout()
         buttons.setSpacing(14)
-        self.full_btn = TwoLineButton("Полная проверка", "", accent=True)
+        self.full_btn = TwoLineButton(tr('Полная проверка'), "", accent=True)
         self.full_btn.clicked.connect(lambda: self.start_requested.emit(False))
-        self.retry_btn = TwoLineButton("Перепроверить проблемы", "", accent=False)
+        self.retry_btn = TwoLineButton(tr('Перепроверить проблемы'), "", accent=False)
         self.retry_btn.clicked.connect(lambda: self.start_requested.emit(True))
         buttons.addWidget(self.full_btn)
         buttons.addWidget(self.retry_btn)
         run.body.addLayout(buttons)
         options = QHBoxLayout()
         options.setSpacing(10)
-        options.addWidget(label("Параллельно", "muted"))
+        options.addWidget(label(tr('Параллельно'), "muted"))
         self.workers = QSpinBox()
         self.workers.setRange(1, 16)
         self.workers.setValue(6)
-        self.workers.setToolTip("Одновременных SSH-сессий (1–16)")
+        self.workers.setToolTip(tr('Одновременных SSH-сессий (1–16)'))
         options.addWidget(self.workers)
-        options.addWidget(label("SSH-сессий", "muted"))
+        options.addWidget(label(tr('SSH-сессий'), "muted"))
         options.addStretch()
         run.body.addLayout(options)
-        self.debug_check = QCheckBox("Сохранить сырой вывод CLI (диагностика)")
+        self.debug_check = QCheckBox(tr('Сохранить сырой вывод CLI (диагностика)'))
         run.body.addWidget(self.debug_check)
-        self.gitlab_check = QCheckBox("Опубликовать в GitLab")
+        self.gitlab_check = QCheckBox(tr('Опубликовать в GitLab'))
         run.body.addWidget(self.gitlab_check)
         self.ready_hint = label("", "small")
         run.body.addWidget(self.ready_hint)
         self.card_run = run
 
-        card = Card("Последний результат")
-        self.last_meta = label("Результатов пока нет", "small")
+        card = Card(tr('Последний результат'))
+        self.last_meta = label(tr('Результатов пока нет'), "small")
         self.last_number = big_number("—", "")
         self.last_bar = StackedBar()
         self.last_breakdown = label("", "small", wrap=True)
@@ -173,7 +178,7 @@ class CheckPage(QWidget):
         card.body.addWidget(self.last_bar)
         card.body.addWidget(self.last_breakdown)
         card.body.addStretch()
-        self.last_open = button("Открыть результат →", "link", self.open_result)
+        self.last_open = button(tr('Открыть результат →'), "link", self.open_result)
         card.body.addWidget(self.last_open, 0, Qt.AlignLeft)
         self.card_last = card
         self._relayout(1200)
@@ -206,35 +211,34 @@ class CheckPage(QWidget):
                 retry: data.RetryPreview | None, vendors: dict, gitlab_enabled: bool, running: bool) -> None:
         # Устройства
         self.ip_count.number.setText(str(len(ips)))
-        self.ip_count.caption.setText(_plural(len(ips), "IP-адрес", "IP-адреса", "IP-адресов"))
-        self.ip_list.setText(" · ".join(ips[:3]) + (" …" if len(ips) > 3 else "") if ips else "Список пуст")
+        self.ip_count.caption.setText(_plural(len(ips), tr('IP-адрес'), tr('IP-адреса'), tr('IP-адресов')))
+        self.ip_list.setText(" · ".join(ips[:3]) + (" …" if len(ips) > 3 else "") if ips else tr('Список пуст'))
         self.ip_vendors.setText(
-            "С прошлого прогона: " + " · ".join(f"{v} {n}" for v, n in sorted(vendors.items())) if vendors else "")
-        self.ip_pill.set("Готово", "ok") if ips else self.ip_pill.set("Не задано", "warn")
+            tr('С прошлого прогона: ') + " · ".join(f"{v} {n}" for v, n in sorted(vendors.items())) if vendors else "")
+        self.ip_pill.set(tr('Готово'), "ok") if ips else self.ip_pill.set(tr('Не задано'), "warn")
 
         # com_table
         if table_info and table_info.valid:
-            self.table_pill.set("Готово", "ok")
+            self.table_pill.set(tr('Готово'), "ok")
             self.table_count.number.setText(str(table_info.rows))
-            self.table_count.caption.setText(_plural(table_info.rows, "связь", "связи", "связей"))
-            source = f" · из {table_info.source_hint}" if table_info.source_hint else ""
-            self.table_meta.setText(f"{Path(table_path).name}{source} · изменён {table_info.modified}")
+            self.table_count.caption.setText(_plural(table_info.rows, tr('связь'), tr('связи'), tr('связей')))
+            source = tr(' · из {}').format(tr(table_info.source_hint)) if table_info.source_hint else ""
+            self.table_meta.setText(tr('{}{} · изменён {}').format(Path(table_path).name, source, table_info.modified))
         else:
-            self.table_pill.set("Ошибка" if table_path else "Не выбран", "bad" if table_path else "warn")
+            self.table_pill.set(tr('Ошибка') if table_path else tr('Не выбран'), "bad" if table_path else "warn")
             self.table_count.number.setText("—")
             self.table_count.caption.setText("")
-            self.table_meta.setText(table_info.error if table_info and table_path else "Выберите файл или создайте из ИК / КЖ")
+            self.table_meta.setText(table_info.error if table_info and table_path else tr('Выберите файл или создайте из ИК / КЖ'))
         note = table_info.server_source_rows if table_info and table_info.valid else 0
         self.table_note.setVisible(bool(note))
         if note:
-            self.table_note.setText(f"{note} {_plural(note, 'строка', 'строки', 'строк')}: источник — не коммутатор, "
-                                    "проверка со стороны коммутатора")
+            self.table_note.setText(tr('{} {}: источник — не коммутатор, проверка со стороны коммутатора').format(note, _plural(note, 'строка', 'строки', 'строк')))
 
         # Доступ
         self.access_count.number.setText(str(pairs))
-        self.access_count.caption.setText(_plural(pairs, "пара логин/пароль", "пары логин/пароль", "пар логин/пароль"))
-        self.access_meta.setText(" · ".join(users) if users else "Логин и пароль не заданы")
-        self.access_pill.set("Готово", "ok") if pairs else self.access_pill.set("Не задано", "warn")
+        self.access_count.caption.setText(_plural(pairs, tr('пара логин/пароль'), tr('пары логин/пароль'), tr('пар логин/пароль')))
+        self.access_meta.setText(" · ".join(users) if users else tr('Логин и пароль не заданы'))
+        self.access_pill.set(tr('Готово'), "ok") if pairs else self.access_pill.set(tr('Не задано'), "warn")
 
         # Запуск
         ready = bool(ips and table_info and table_info.valid and pairs) and not running
@@ -246,14 +250,13 @@ class CheckPage(QWidget):
         self.retry_btn.setEnabled(retry_ok)
         if retry and retry.problems:
             self.retry_btn.set_subtitle(
-                f"{retry.problems} {_plural(retry.problems, 'связь', 'связи', 'связей')} · опрос "
-                f"{retry.devices} из {retry.total_devices} {_plural(retry.total_devices, 'устройства', 'устройств', 'устройств')}")
+                tr('{} {} · опрос {} из {} {}').format(retry.problems, _plural(retry.problems, 'связь', 'связи', 'связей'), retry.devices, retry.total_devices, _plural(retry.total_devices, 'устройства', 'устройств', 'устройств')))
         else:
-            self.retry_btn.set_subtitle("нет проблем в последнем результате" if last else "сначала нужна полная проверка")
+            self.retry_btn.set_subtitle(tr('нет проблем в последнем результате') if last else tr('сначала нужна полная проверка'))
         self.gitlab_check.setVisible(gitlab_enabled)
-        missing = [name for name, ok in (("устройства", bool(ips)), ("com_table", bool(table_info and table_info.valid)),
-                                         ("доступ", bool(pairs))) if not ok]
-        self.ready_hint.setText("Не хватает: " + ", ".join(missing) if missing else "")
+        missing = [name for name, ok in ((tr('устройства'), bool(ips)), ("com_table", bool(table_info and table_info.valid)),
+                                         (tr('доступ'), bool(pairs))) if not ok]
+        self.ready_hint.setText(tr('Не хватает: ') + ", ".join(missing) if missing else "")
         self.ready_hint.setVisible(bool(missing))
 
         # Последний результат
@@ -262,18 +265,18 @@ class CheckPage(QWidget):
             self.last_number.number.setText(str(last.problems))
             set_tone(self.last_number.number, "bad" if last.problems else "ok")
             self.last_number.caption.setText(
-                f"{_plural(last.problems, 'проблема', 'проблемы', 'проблем')} из {last.total}" if last.problems
-                else f"проблем · все {last.total} {_plural(last.total, 'связь', 'связи', 'связей')} в норме")
+                tr('{} из {}').format(_plural(last.problems, 'проблема', 'проблемы', 'проблем'), last.total) if last.problems
+                else tr('проблем · все {} {} в норме').format(last.total, _plural(last.total, 'связь', 'связи', 'связей')))
             self.last_bar.set(last.ok, last.problems)
             top = sorted(last.status_counts.items(), key=lambda kv: -kv[1])[:4]
-            self.last_breakdown.setText(" · ".join(f"{name} — {count}" for name, count in top))
+            self.last_breakdown.setText(" · ".join(f"{display_report_text(name)} — {count}" for name, count in top))
             self.last_open.setVisible(True)
         else:
-            self.last_meta.setText("Результатов пока нет")
+            self.last_meta.setText(tr('Результатов пока нет'))
             self.last_number.number.setText("—")
             self.last_number.caption.setText("")
             self.last_bar.set(0, 0)
-            self.last_breakdown.setText("После проверки здесь появится сводка.")
+            self.last_breakdown.setText(tr('После проверки здесь появится сводка.'))
             self.last_open.setVisible(False)
 
     def show_running(self, running: bool) -> None:
@@ -299,12 +302,12 @@ class RunPanel(QWidget):
         top = QHBoxLayout()
         titles = QVBoxLayout()
         titles.setSpacing(2)
-        self.title = label("Проверка", "title")
+        self.title = label(tr('Проверка'), "title")
         self.subtitle = label("", "muted")
         titles.addWidget(self.title)
         titles.addWidget(self.subtitle)
         top.addLayout(titles, 1)
-        self.stop = button("Остановить", "danger")
+        self.stop = button(tr('Остановить'), "danger")
         top.addWidget(self.stop, 0, Qt.AlignTop)
         head.body.addLayout(top)
         self.counters = label("", "muted", wrap=True)
@@ -316,7 +319,7 @@ class RunPanel(QWidget):
 
         card = Card(spacing=0, margins=(0, 0, 0, 0))
         self.table = QTableWidget(0, len(self.COLUMNS))
-        self.table.setHorizontalHeaderLabels(self.COLUMNS)
+        self.table.setHorizontalHeaderLabels([tr(c) for c in self.COLUMNS])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionMode(QAbstractItemView.NoSelection)
@@ -332,10 +335,10 @@ class RunPanel(QWidget):
         card.body.addWidget(self.table, 1)
         foot = QHBoxLayout()
         foot.setContentsMargins(20, 10, 20, 12)
-        foot.addWidget(label("Ошибка одного устройства не останавливает проверку — его связи получат причину устройства.", "small", wrap=True), 1)
+        foot.addWidget(label(tr('Ошибка одного устройства не останавливает проверку — его связи получат причину устройства.'), "small", wrap=True), 1)
         foot.addStretch()
-        self.log_btn = button("Журнал", "link")
-        self.debug_btn = button("Папка диагностики", "link")
+        self.log_btn = button(tr('Журнал'), "link")
+        self.debug_btn = button(tr('Папка диагностики'), "link")
         foot.addWidget(self.log_btn)
         foot.addSpacing(14)
         foot.addWidget(self.debug_btn)
@@ -361,18 +364,18 @@ class RunPanel(QWidget):
         self.workers = workers
         self.run_started = time.monotonic()
         self.stop.setEnabled(True)
-        self.stop.setText("Остановить")
+        self.stop.setText(tr('Остановить'))
         self.debug_btn.setVisible(debug)
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
-        self.subtitle.setText("Подготовка…")
+        self.subtitle.setText(tr('Подготовка…'))
         self.counters.setText("")
         self.timer.start()
 
     def stopping(self) -> None:
         self.stop.setEnabled(False)
-        self.stop.setText("Останавливаем…")
-        self.subtitle.setText("Новые устройства не берутся, начатые доходят до конца")
+        self.stop.setText(tr('Останавливаем…'))
+        self.subtitle.setText(tr('Новые устройства не берутся, начатые доходят до конца'))
 
     def finish(self) -> None:
         self.timer.stop()
@@ -391,7 +394,7 @@ class RunPanel(QWidget):
         if previous is not None:
             previous.hide()
         caption, tone = self.STATUS[state]
-        pill = Pill(text or caption, tone)
+        pill = Pill(tr(text or caption), tone)
         holder = QWidget()
         box = QHBoxLayout(holder)
         box.setContentsMargins(8, 0, 0, 0)
@@ -424,10 +427,10 @@ class RunPanel(QWidget):
                 return
             if ip not in self.started:
                 self.started[ip] = time.monotonic()
-                self._set_status(row, "running", "Подключение…")
+                self._set_status(row, "running", tr('Подключение…'))
             elif event["text"].startswith("Сбор"):
                 self._set_status(row, "running")
-            self.table.setItem(row, 3, self._item(event["text"], tone="muted"))
+            self.table.setItem(row, 3, self._item(tr(event["text"]).replace("Сбор: ", tr("Сбор") + ": ", 1), tone="muted"))
             if event["text"] == "Определение вендора":
                 self.table.setItem(row, 2, self._item("—", tone="faint"))
         elif kind == "done":
@@ -443,7 +446,7 @@ class RunPanel(QWidget):
                 self.table.setItem(row, 1, self._item(result["local_host"]))
             if result["status"] == "checked":
                 self.counts["ok"] += 1
-                detail = f"LLDP {len(result.get('lldp') or [])} · оптика {len(result.get('signals') or [])}"
+                detail = tr('LLDP {} · оптика {}').format(len(result.get('lldp') or []), len(result.get('signals') or []))
                 if result.get("error"):
                     detail += " · " + result["error"]
                 self.table.setItem(row, 3, self._item(detail, tone="muted"))
@@ -466,10 +469,8 @@ class RunPanel(QWidget):
         running = len(self.started) - len(self.finished)
         queued = max(0, total - len(self.started))
         if total:
-            self.subtitle.setText(f"Опрошено {done} из {total} · {self.workers} {_plural(self.workers, 'сессия', 'сессии', 'сессий')}"
-                                  f" · прошло {self._fmt(time.monotonic() - self.run_started)}")
-        self.counters.setText(f"Готово: {self.counts['ok']}    В работе: {max(running, 0)}    "
-                              f"Ошибки: {self.counts['bad']}    В очереди: {queued}")
+            self.subtitle.setText(tr('Опрошено {} из {} · {} {} · прошло {}').format(done, total, self.workers, _plural(self.workers, 'сессия', 'сессии', 'сессий'), self._fmt(time.monotonic() - self.run_started)))
+        self.counters.setText(tr('Готово: {}    В работе: {}    Ошибки: {}    В очереди: {}').format(self.counts['ok'], max(running, 0), self.counts['bad'], queued))
 
     def _tick(self) -> None:
         now = time.monotonic()
@@ -508,7 +509,7 @@ class ResultModel(QAbstractTableModel):
 
     def headerData(self, section, orientation, role=Qt.DisplayRole):
         if orientation == Qt.Horizontal and role == Qt.DisplayRole:
-            return self.HEADERS[section]
+            return tr(self.HEADERS[section])
         return None
 
     def data(self, index, role=Qt.DisplayRole):
@@ -524,11 +525,11 @@ class ResultModel(QAbstractTableModel):
                 return f"{row.get('remote_host', '')}\n{row.get('remote_port', '')}"
             if column == 3:
                 host, port = row.get("current_remote_host", ""), row.get("current_remote_port", "")
-                return f"{host}\n{port}" if host or port else "нет соседа"
+                return f"{host}\n{port}" if host or port else tr('нет соседа')
             if column == 4:
                 return data.optics_summary(row.get("current_RX"), row.get("status_RX"))
             if column == 1:
-                return status.replace("; ", "\n")
+                return display_report_text(status).replace("; ", "\n")
         if role == Qt.FontRole and column in (0, 2, 3):
             return theme.port_font()
         if role == Qt.ForegroundRole:
@@ -551,7 +552,7 @@ class ResultModel(QAbstractTableModel):
             if column == 5:
                 return theme.color("text_2")
         if role == Qt.ToolTipRole and column in (4, 5):
-            return row.get("hint") or status
+            return display_report_text(row.get("hint") or status)
         if role == Qt.TextAlignmentRole:
             return int(Qt.AlignLeft | Qt.AlignVCenter)
         return None
@@ -600,8 +601,8 @@ class DetailsPanel(QFrame):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 16, 18, 16)
         lay.setSpacing(12)
-        lay.addWidget(label("ДЕТАЛИ СВЯЗИ", "eyebrow"))
-        self.status = label("Выберите строку слева", "h2", wrap=True)
+        lay.addWidget(label(tr('ДЕТАЛИ СВЯЗИ'), "eyebrow"))
+        self.status = label(tr('Выберите строку слева'), "h2", wrap=True)
         lay.addWidget(self.status)
 
         self.place = QGridLayout()
@@ -614,7 +615,7 @@ class DetailsPanel(QFrame):
         self.actual = label("", "small", wrap=True)
         lay.addWidget(self.actual)
 
-        self.optics_title = label("Оптика, dBm", "h2")
+        self.optics_title = label(tr('Оптика, dBm'), "h2")
         lay.addWidget(self.optics_title)
         self.lanes = QGridLayout()
         self.lanes.setHorizontalSpacing(18)
@@ -629,11 +630,11 @@ class DetailsPanel(QFrame):
         hint_lay = QVBoxLayout(self.hint_box)
         hint_lay.setContentsMargins(12, 8, 10, 8)
         hint_lay.setSpacing(2)
-        hint_lay.addWidget(label("Подсказка", "small"))
+        hint_lay.addWidget(label(tr('Подсказка'), "small"))
         self.hint = label("", None, wrap=True)
         hint_lay.addWidget(self.hint)
         lay.insertWidget(2, self.hint_box)
-        self.copy_btn = button("Скопировать для монтажника", None, self._copy)
+        self.copy_btn = button(tr('Скопировать для монтажника'), None, self._copy)
         lay.insertWidget(3, self.copy_btn)
         self.port_status = Pill()
         lay.insertWidget(4, self.port_status, 0, Qt.AlignLeft)
@@ -646,7 +647,7 @@ class DetailsPanel(QFrame):
 
     def _copy(self):
         QApplication.clipboard().setText(self.copy_text)
-        self.copy_btn.setText("Скопировано")
+        self.copy_btn.setText(tr('Скопировано'))
 
     @staticmethod
     def _clear(grid: QGridLayout) -> None:
@@ -667,12 +668,12 @@ class DetailsPanel(QFrame):
 
     def show_row(self, row: dict | None) -> None:
         self.copy_text = ""
-        self.copy_btn.setText("Скопировать для монтажника")
+        self.copy_btn.setText(tr('Скопировать для монтажника'))
         self.copy_btn.setVisible(bool(row))
         self._clear(self.place)
         self._clear(self.lanes)
         if not row:
-            self.status.setText("Выберите строку слева")
+            self.status.setText(tr('Выберите строку слева'))
             set_tone(self.status, None)
             for widget in (self.actual, self.optics_title, self.lane_note, self.hint_box,
                            self.port_status, self.port_reason):
@@ -681,41 +682,41 @@ class DetailsPanel(QFrame):
 
         status = row.get("status", "")
         parts = set(data.split_status(status))
-        self.status.setText(status.replace("; ", "\n"))
+        self.status.setText(display_report_text(status).replace("; ", "\n"))
         set_tone(self.status, "ok" if parts == {data.OK_TEXT} else
                  "warn" if parts <= (data.DEVICE_ERROR_TEXTS | {data.NOT_POLLED_TEXT}) else "bad")
 
         # Размещение: только поля, где есть значение хотя бы с одной стороны.
         self.place.addWidget(label("", "field"), 0, 0)
-        self.place.addWidget(label("Локально", "field"), 0, 1)
-        self.place.addWidget(label("Ожидается", "field"), 0, 2)
+        self.place.addWidget(label(tr('Локально'), "field"), 0, 1)
+        self.place.addWidget(label(tr('Ожидается'), "field"), 0, 2)
         line = 1
         for caption, key in self.PLACE_FIELDS:
             local, remote = str(row.get(f"local_{key}", "")), str(row.get(f"remote_{key}", ""))
             if not local and not remote:
                 continue
             mono = key in ("host", "port")
-            self.place.addWidget(label(caption, "field"), line, 0, Qt.AlignTop)
+            self.place.addWidget(label(tr(caption), "field"), line, 0, Qt.AlignTop)
             self.place.addWidget(self._value(local, mono), line, 1, Qt.AlignTop)
             self.place.addWidget(self._value(remote, mono), line, 2, Qt.AlignTop)
             line += 1
         cable = str(row.get("label", "")).strip()
         if cable:
-            self.place.addWidget(label("Кабель", "field"), line, 0, Qt.AlignTop)
+            self.place.addWidget(label(tr('Кабель'), "field"), line, 0, Qt.AlignTop)
             self.place.addWidget(self._value(cable, True), line, 1, 1, 2, Qt.AlignTop)
 
         actual_host, actual_port = row.get("current_remote_host", ""), row.get("current_remote_port", "")
         self.actual.setVisible(True)
-        self.actual.setText(f"Фактически по LLDP: {actual_host}:{actual_port}" if actual_host or actual_port
-                            else "Фактически по LLDP: соседа нет")
+        self.actual.setText(tr('Фактически по LLDP: {}:{}').format(actual_host, actual_port) if actual_host or actual_port
+                            else tr('Фактически по LLDP: соседа нет'))
 
         tx, rx = data.lanes(row.get("current_TX")), data.lanes(row.get("current_RX"))
         self.optics_title.setVisible(True)
         self.lane_note.setVisible(True)
         if tx or rx:
             count = max(len(tx), len(rx))
-            for column, caption in enumerate(("Линия" if count > 1 else "", "TX", "RX")):
-                self.lanes.addWidget(label(caption, "field"), 0, column)
+            for column, caption in enumerate((tr('Линия') if count > 1 else "", "TX", "RX")):
+                self.lanes.addWidget(label(tr(caption), "field"), 0, column)
             for index in range(count):
                 if count > 1:
                     self.lanes.addWidget(label(f"L{index + 1}", "field"), index + 1, 0)
@@ -730,9 +731,9 @@ class DetailsPanel(QFrame):
                 f"RX: {data.optics_summary(row.get('current_RX'), row.get('status_RX'))}"
             )
         else:
-            self.lane_note.setText("Данных об оптике нет")
+            self.lane_note.setText(tr('Данных об оптике нет'))
 
-        hint = str(row.get("hint", "")).strip()
+        hint = display_report_text(str(row.get("hint", "")).strip())
         self.hint_box.setVisible(bool(hint))
         self.hint.setText(hint)
         local = f"{row.get('local_host', '')} / {row.get('local_port', '')}"
@@ -743,26 +744,26 @@ class DetailsPanel(QFrame):
             for caption, key in self.PLACE_FIELDS[2:]:
                 value = str(row.get(f"{side}_{key}") or "").strip()
                 if value:
-                    fields.append(f"{caption}: {value}")
+                    fields.append(f"{tr(caption)}: {value}")
             locations[side] = ", ".join(fields)
         self.copy_text = "\n".join(filter(None, (
-            local, locations["local"], status, f"По проекту: {expected}", locations["remote"],
-            f"Кабель: {cable}" if cable else "", self.actual.text(), hint,
+            local, locations["local"], display_report_text(status), tr('По проекту: {}').format(expected), locations["remote"],
+            tr('Кабель: {}').format(cable) if cable else "", self.actual.text(), hint,
         )))
         port = str(row.get("port_status", "")).strip()
         self.port_status.setVisible(bool(port))
         self.port_reason.hide()
         state = port.lower()
         if state in {"up", "connected", "connect", "linkup", "link-up"}:
-            self.port_status.set("Порт UP", "ok")
+            self.port_status.set(tr('Порт UP'), "ok")
         elif state in {"disabled", "notconnect", "err-disabled", "link-down", "linkdown"} or "down" in state:
-            self.port_status.set("Порт DOWN", "bad")
+            self.port_status.set(tr('Порт DOWN'), "bad")
             reason = port.partition("(")[2].rstrip(")") if "(" in port else port
             if reason.strip().lower() not in ("", "down"):
                 self.port_reason.setText(reason.strip())
                 self.port_reason.show()
         else:
-            self.port_status.set("Статус порта", "neutral")
+            self.port_status.set(tr('Статус порта'), "neutral")
             self.port_reason.setText(port)
             self.port_reason.setVisible(bool(port))
 
@@ -783,27 +784,27 @@ class ResultsPage(QWidget):
         self.caption = label("", "muted")
         lay.addWidget(self.caption)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Поиск: хост, порт, стойка, кабель")
+        self.search.setPlaceholderText(tr('Поиск: хост, порт, стойка, кабель'))
         self.search.setClearButtonEnabled(True)
         self.search.setMinimumWidth(180)
         self.search.setMaximumWidth(300)
         top.addWidget(self.search, 1)
         top.addStretch()
-        top.addWidget(button("Папка", None, self.open_folder))
-        top.addWidget(button("Открыть Excel", None, self.open_excel))
-        self.retry_btn = button("Перепроверить проблемы", "primary", self.retry)
+        top.addWidget(button(tr('Папка'), None, self.open_folder))
+        top.addWidget(button(tr('Открыть Excel'), None, self.open_excel))
+        self.retry_btn = button(tr('Перепроверить проблемы'), "primary", self.retry)
         top.addWidget(self.retry_btn)
-        self.details_btn = button("Детали связи", None, self._toggle_details)
+        self.details_btn = button(tr('Детали связи'), None, self._toggle_details)
         top.addWidget(self.details_btn)
         lay.addLayout(top)
 
         kpis = QHBoxLayout()
         kpis.setSpacing(14)
-        self.kpi_total = KpiTile("Связей")
-        self.kpi_ok = KpiTile("Корректно", "ok")
-        self.kpi_bad = KpiTile("Проблем", "bad")
-        self.kpi_np = KpiTile("Не опрошено", "warn")
-        self.kpi_dev = KpiTile("Устройства опрошены")
+        self.kpi_total = KpiTile(tr('Связей'))
+        self.kpi_ok = KpiTile(tr('Корректно'), "ok")
+        self.kpi_bad = KpiTile(tr('Проблем'), "bad")
+        self.kpi_np = KpiTile(tr('Не опрошено'), "warn")
+        self.kpi_dev = KpiTile(tr('Устройства опрошены'))
         for tile in (self.kpi_total, self.kpi_ok, self.kpi_bad, self.kpi_np, self.kpi_dev):
             kpis.addWidget(tile)
         lay.addLayout(kpis)
@@ -890,15 +891,16 @@ class ResultsPage(QWidget):
             self.chips_row.takeAt(0)
         if result is None:
             return
-        chips = [("problems", f"Все проблемы · {result.problems}")]
+        chips = [("problems", tr('Все проблемы · {}').format(result.problems))]
         order = sorted(result.status_counts.items(), key=lambda kv: -kv[1])
-        chips += [(name, f"{name} · {count}") for name, count in order]
+        chips += [(name, f"{display_report_text(name)} · {count}") for name, count in order]
         missing = sum(data.optics_missing(row) for row in self.model.rows)
         if missing:
-            chips.append(("optics_missing", f"Нет данных оптики · {missing}"))
-        chips.append(("all", f"Все связи · {result.total}"))
+            chips.append(("optics_missing", tr('Нет данных оптики · {}').format(missing)))
+        chips.append(("all", tr('Все связи · {}').format(result.total)))
         for index, (mode, text) in enumerate(chips):
             chip = button(text, "chip")
+            chip.setProperty("filterMode", mode)
             chip.setCheckable(True)
             chip.clicked.connect(lambda _=False, m=mode: self._on_chip(m))
             self.chip_group.addButton(chip)
@@ -924,9 +926,9 @@ class ResultsPage(QWidget):
         self.view.setVisible(count > 0)
         self.empty.setVisible(count == 0)
         if self.result is None:
-            self.empty.setText("Результатов пока нет — запустите проверку")
+            self.empty.setText(tr('Результатов пока нет — запустите проверку'))
         elif count == 0:
-            self.empty.setText("Ничего не найдено" if self.proxy.text else "Проблем нет — все связи в норме")
+            self.empty.setText(tr('Ничего не найдено') if self.proxy.text else tr('Проблем нет — все связи в норме'))
         if count:
             self.view.selectRow(0)
         else:
@@ -958,7 +960,7 @@ class HistoryPage(QWidget):
         lay.setSpacing(18)
         card = Card()
         head = QHBoxLayout()
-        head.addWidget(label("Путь к нулю проблем", "h2"))
+        head.addWidget(label(tr('Путь к нулю проблем'), "h2"))
         self.chart_caption = label("", "muted")
         head.addWidget(self.chart_caption)
         head.addStretch()
@@ -969,7 +971,7 @@ class HistoryPage(QWidget):
 
         table_card = Card(spacing=0, margins=(0, 0, 0, 0))
         self.table = QTableWidget(0, len(self.COLUMNS))
-        self.table.setHorizontalHeaderLabels(self.COLUMNS)
+        self.table.setHorizontalHeaderLabels([tr(c) for c in self.COLUMNS])
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(40)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -986,9 +988,9 @@ class HistoryPage(QWidget):
         table_card.body.addWidget(self.table, 1)
         actions = QHBoxLayout()
         actions.setContentsMargins(16, 10, 16, 12)
-        self.btn_view = button("Показать в «Результат»", None, lambda: self._emit(self.open_in_app))
-        self.btn_excel = button("Открыть Excel", None, lambda: self._emit(self.open_excel))
-        self.btn_retry = button("Retry от этого прогона", "primary", lambda: self._emit(self.retry_from))
+        self.btn_view = button(tr('Показать в «Результат»'), None, lambda: self._emit(self.open_in_app))
+        self.btn_excel = button(tr('Открыть Excel'), None, lambda: self._emit(self.open_excel))
+        self.btn_retry = button(tr('Retry от этого прогона'), "primary", lambda: self._emit(self.retry_from))
         actions.addWidget(self.btn_view)
         actions.addWidget(self.btn_excel)
         actions.addStretch()
@@ -1011,10 +1013,10 @@ class HistoryPage(QWidget):
                 created = str(created)[:16]
             problems = summary.get("Требуют внимания", "")
             checked, skipped = run.get("checked"), run.get("skipped")
-            devices = f"{checked} опрошено" + (f" · {skipped} с ошибкой" if skipped else "") if checked is not None else ""
-            status = {"completed": "Готово", "failed": "Ошибка", "running": "Выполняется"}.get(run.get("status"), run.get("status", ""))
+            devices = tr('{} опрошено').format(checked) + (tr(' · {} с ошибкой').format(skipped) if skipped else "") if checked is not None else ""
+            status = {"completed": tr('Готово'), "failed": tr('Ошибка'), "running": tr('Выполняется')}.get(run.get("status"), run.get("status", ""))
             if run.get("status") == "failed" and run.get("error"):
-                status = "Остановлено" if "Остановлено" in run["error"] else "Ошибка"
+                status = tr('Остановлено') if "Остановлено" in run["error"] else tr('Ошибка')
             values = [run.get("run_id", ""), created, "Retry" if run.get("retry") else "Full",
                       summary.get("Всего связей", ""), problems, devices, status]
             for column, value in enumerate(values):
@@ -1032,7 +1034,7 @@ class HistoryPage(QWidget):
         self.chart.set_items(chart)
         self.chart_caption.setText(
             f"{len(chart)} {_plural(len(chart), 'прогон', 'прогона', 'прогонов')}" if available
-            else "История доступна для объектов")
+            else tr('История доступна для объектов'))
         if runs:
             self.table.selectRow(0)
         self._update_buttons()

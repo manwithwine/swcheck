@@ -1,4 +1,5 @@
 import pandas as pd
+from classes.i18n import tr
 
 
 # -----------------------------------------------------------------------------
@@ -265,7 +266,7 @@ def extract_commutation_data(file_paths):
                 detected_types.add('КЖ')
                 continue
 
-            errors.append(f'{path}: формат не распознан')
+            errors.append(f"{path}: " + tr("формат не распознан"))
 
         except Exception as exc:
             errors.append(f'{path}: {exc}')
@@ -273,8 +274,8 @@ def extract_commutation_data(file_paths):
     # Один com_table должен иметь одну понятную физическую модель полей.
     if len(detected_types) > 1:
         errors.append(
-            'Одновременно выбраны ИК и КЖ. '
-            'Создавайте com_table отдельно для каждого типа источника.'
+            tr('Одновременно выбраны ИК и КЖ. '
+               'Создавайте com_table отдельно для каждого типа источника.')
         )
         return [], detected_types, errors
 

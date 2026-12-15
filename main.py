@@ -12,6 +12,7 @@ except ImportError:
 
 from dotenv import load_dotenv
 from app_paths import ENV_FILE, IP_FILE
+from classes.i18n import tr
 from classes.device import Device
 from classes.credentials import credential_pairs
 from classes.diagnostics import DebugRecorder
@@ -62,7 +63,7 @@ def process_device(ip, credentials, debug=None, vendor_hint=None, on_stage=None,
             on_stage(ip, text)
 
     if cancel_event is not None and cancel_event.is_set():
-        return {"ip": ip, "status": "cancelled", "reason_code": None, "error": "остановлено"}
+        return {"ip": ip, "status": "cancelled", "reason_code": None, "error": tr("остановлено")}
 
     device = None
     last_error = ""
@@ -74,7 +75,7 @@ def process_device(ip, credentials, debug=None, vendor_hint=None, on_stage=None,
         if candidate.connect():
             device = candidate
             break
-        last_error = candidate.last_error or "неизвестная ошибка"
+        last_error = candidate.last_error or tr("неизвестная ошибка")
         last_reason = candidate.last_reason_code
         if debug:
             debug.error(ip, "connect", f"{last_reason}: {last_error}")
@@ -97,7 +98,7 @@ def process_device(ip, credentials, debug=None, vendor_hint=None, on_stage=None,
                 return collect(driver)
             except VendorCommandError as exc:
                 if debug:
-                    debug.error(ip, "vendor_hint", f"{driver.display_name} из прошлого run не подошёл: {exc}")
+                    debug.error(ip, "vendor_hint", tr("{driver_name} из прошлого run не подошёл: {exc}").format(driver_name=driver.display_name, exc=exc))
                 cached = driver
                 stage("Определение вендора")
                 driver = detect_driver(device, debug=debug)
@@ -107,7 +108,7 @@ def process_device(ip, credentials, debug=None, vendor_hint=None, on_stage=None,
             stage("Определение вендора")
             driver = detect_driver(device, debug=debug)
         if not driver:
-            return _skipped(ip, UNSUPPORTED_VENDOR, "Неподдерживаемый или неопределённый вендор")
+            return _skipped(ip, UNSUPPORTED_VENDOR, tr("Неподдерживаемый или неопределённый вендор"))
         return collect(driver)
     except VendorCommandError as exc:
         return _skipped(ip, COMMAND_FAILED, str(exc), driver, exc.hostname)
@@ -150,7 +151,7 @@ def load_known_devices(*paths):
             if devices is None:
                 continue
         except Exception as exc:
-            print(f"Не удалось прочитать Devices из {path}: {exc}")
+            print(tr("Не удалось прочитать Devices из {path}: {exc}").format(path=path, exc=exc))
             continue
         for row in devices.to_dict("records"):
             ip = _clean(row.get("ip_address"))
@@ -211,7 +212,7 @@ def main(com_table_path, progress_callback=None, retry_only=False, workers=6, ip
 
     ips = read_ip_addresses(ip_file)
     if not ips:
-        print(f"Отсутствуют IP-адреса в {ip_file}")
+        print(tr("Отсутствуют IP-адреса в {ip_file}").format(ip_file=ip_file))
         return None, 0, 0
 
     known = load_known_devices(com_table_path, hosts_hint_file)
@@ -220,23 +221,23 @@ def main(com_table_path, progress_callback=None, retry_only=False, workers=6, ip
         excel = ExcelHandler(com_table_path, retry_only=True)
         selected = retry_targets(ips, excel.load_source_dataframe().to_dict("records"), known)
         if len(selected) < len(ips):
-            print(f"Retry: опрашиваются {len(selected)} из {len(ips)} устройств (только нужные для Problems)")
+            print(tr("Retry: опрашиваются {selected_count} из {count} устройств (только нужные для Problems)").format(selected_count=len(selected), count=len(ips)))
         ips = selected
         if not ips:
-            print("Retry: нет устройств, связанных со строками Problems")
+            print(tr("Retry: нет устройств, связанных со строками Problems"))
             return None, 0, 0
     credentials = credential_pairs()
     if not credentials:
-        raise RuntimeError("Не заданы DEVICE_USERNAME/DEVICE_PASSWORD")
+        raise RuntimeError(tr("Не заданы DEVICE_USERNAME/DEVICE_PASSWORD"))
 
     recorder = None
     if debug:
         recorder = DebugRecorder(debug_dir) if debug_dir else DebugRecorder.create_for_input(com_table_path)
         recorder.write_run_metadata(input=str(Path(com_table_path).resolve()), ips=ips, retry_only=retry_only, workers=workers)
-        print(f"DEBUG: raw CLI-output сохраняется в {recorder.run_dir}")
+        print(tr("DEBUG: raw CLI-output сохраняется в {run_dir}").format(run_dir=recorder.run_dir))
 
     workers = max(1, min(int(workers), 16, len(ips)))
-    print(f"Устройств: {len(ips)}; параллельных SSH-сессий: {workers}")
+    print(tr("Устройств: {count}; параллельных SSH-сессий: {workers}").format(count=len(ips), workers=workers))
     emit({"type": "plan", "ips": list(ips),
           "hosts": {ip: (known.get(ip) or {}).get("hostname") for ip in ips}})
     results = []
@@ -271,19 +272,19 @@ def main(com_table_path, progress_callback=None, retry_only=False, workers=6, ip
             if result["status"] == "checked":
                 checked += 1; print(f"[OK] {ip} · {result.get('vendor', 'Unknown')}")
             else:
-                skipped += 1; print(f"[SKIP] {ip} · {result.get('reason_code')} · {result.get('error', 'ошибка')}")
+                skipped += 1; print(f"[SKIP] {ip} · {result.get('reason_code')} · {result.get('error', tr('ошибка'))}")
             if progress_callback:
                 progress_callback(done, len(ips), ip, result["status"])
 
     if cancel_event is not None and cancel_event.is_set():
-        print(f"Проверка остановлена пользователем: обработано {done} из {len(ips)}")
-        raise RunCancelled(f"Остановлено пользователем: обработано {done} из {len(ips)} устройств")
+        print(tr("Проверка остановлена пользователем: обработано {done} из {count}").format(done=done, count=len(ips)))
+        raise RunCancelled(tr("Остановлено пользователем: обработано {done} из {count} устройств").format(done=done, count=len(ips)))
 
     for result in results:
         known_host = (known.get(result["ip"]) or {}).get("hostname")
         if result["status"] != "checked" and not result.get("local_host") and known_host:
             result["local_host"] = known_host
-            result["error"] = f"{result.get('error', '')} (hostname из предыдущего результата)".strip()
+            result["error"] = (result.get("error", "") + " " + tr("(hostname из предыдущего результата)")).strip()
 
     # Устройства, пропущенные retry, переносятся в Devices с прошлыми
     # hostname/vendor: следующий retry сможет снова отфильтровать IP.
@@ -292,7 +293,7 @@ def main(com_table_path, progress_callback=None, retry_only=False, workers=6, ip
         {"ip": ip, "status": NOT_POLLED_STATUS, "reason_code": "OK",
          "local_host": (known.get(ip) or {}).get("hostname"),
          "vendor": (known.get(ip) or {}).get("vendor"),
-         "error": "не требовался для retry (данные из прошлого результата)"}
+         "error": tr("не требовался для retry (данные из прошлого результата)")}
         for ip in all_ips if ip not in polled
     ]
 
@@ -306,24 +307,27 @@ def main(com_table_path, progress_callback=None, retry_only=False, workers=6, ip
 
     excel = ExcelHandler(com_table_path, retry_only=retry_only, output_dir=output_dir, output_name=output_name)
     result_file = excel.populate_and_compare(parsed_data, parsed_signal_data, interface_status_data, device_results=results + carried)
-    print(f"Результат сохранен в файл {result_file}")
+    print(tr("Результат сохранен в файл {result_file}").format(result_file=result_file))
     return result_file, checked, skipped
 
 
 if __name__ == "__main__":
     import argparse
+    from classes.cli_language import apply_language_option, add_language_option
+    apply_language_option()
     parser = argparse.ArgumentParser(description="SWCHECK network connectivity checker")
-    parser.add_argument("com_table", help="com_table.xlsx или предыдущий com_result_vN.xlsx")
-    parser.add_argument("--retry-problems", action="store_true", help="Проверить только лист Problems предыдущего результата")
-    parser.add_argument("--workers", type=int, default=6, help="Параллельные SSH-сессии (1-16, default: 6)")
-    parser.add_argument("--ips", default=str(IP_FILE), help="Файл со списком IP-адресов")
-    parser.add_argument("--debug", action="store_true", help="Сохранить raw CLI-output в <папка input>/swcheck_debug/<timestamp>/")
-    parser.add_argument("--publish-gitlab", action="store_true", help="Опубликовать завершённый прогон в настроенный GitLab")
-    parser.add_argument("--project-name", help="Имя проекта SWCHECK; по умолчанию имя каталога input-файла")
+    add_language_option(parser)
+    parser.add_argument("com_table", help=tr("com_table.xlsx или предыдущий com_result_vN.xlsx"))
+    parser.add_argument("--retry-problems", action="store_true", help=tr("Проверить только лист Problems предыдущего результата"))
+    parser.add_argument("--workers", type=int, default=6, help=tr("Параллельные SSH-сессии (1-16, default: 6)"))
+    parser.add_argument("--ips", default=str(IP_FILE), help=tr("Файл со списком IP-адресов"))
+    parser.add_argument("--debug", action="store_true", help=tr("Сохранить raw CLI-output в <папка input>/swcheck_debug/<timestamp>/"))
+    parser.add_argument("--publish-gitlab", action="store_true", help=tr("Опубликовать завершённый прогон в настроенный GitLab"))
+    parser.add_argument("--project-name", help=tr("Имя проекта SWCHECK; по умолчанию имя каталога input-файла"))
     parser.add_argument("--retry-all-devices", action="store_true",
-                        help="При --retry-problems опрашивать все IP, а не только нужные для Problems")
+                        help=tr("При --retry-problems опрашивать все IP, а не только нужные для Problems"))
     parser.add_argument("--no-vendor-cache", action="store_true",
-                        help="Не брать вендора из прошлого результата, всегда определять заново")
+                        help=tr("Не брать вендора из прошлого результата, всегда определять заново"))
     args = parser.parse_args()
 
     result_file, checked, skipped = main(args.com_table, retry_only=args.retry_problems, workers=args.workers,
@@ -335,7 +339,7 @@ if __name__ == "__main__":
         from classes.project_context import ProjectContext
         settings = load_integrations().get("gitlab", {})
         if not settings.get("enabled"):
-            raise RuntimeError("GitLab integration отключена в настройках")
+            raise RuntimeError(tr("GitLab integration отключена в настройках"))
         published = publish_run(settings, result_file, ProjectContext.from_input(args.com_table, args.project_name),
                                 retry=args.retry_problems, checked=checked, skipped=skipped)
         print(f"GitLab package: {published['package_name']} / {published['package_version']}")

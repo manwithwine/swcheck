@@ -1,6 +1,8 @@
 """Диалоги GUI."""
 from __future__ import annotations
 
+from classes.i18n import get_language, tr
+
 import ipaddress
 
 from PySide6.QtCore import Qt
@@ -28,8 +30,8 @@ class BaseDialog(QDialog):
     def add_actions(self, ok_text: str = "Сохранить", on_ok=None) -> None:
         row = QHBoxLayout()
         row.addStretch()
-        row.addWidget(button("Отмена", None, self.reject))
-        ok = button(ok_text, "primary", on_ok or self.accept)
+        row.addWidget(button(tr('Отмена'), None, self.reject))
+        ok = button(tr(ok_text), "primary", on_ok or self.accept)
         ok.setDefault(True)
         row.addWidget(ok)
         self.root.addLayout(row)
@@ -37,8 +39,8 @@ class BaseDialog(QDialog):
 
 class IpDialog(BaseDialog):
     def __init__(self, parent, ips: list[str]):
-        super().__init__(parent, "Устройства для проверки", (520, 520))
-        self.root.addWidget(label("Один IP-адрес управления на строку. Пустые строки и пробелы игнорируются.", "muted", wrap=True))
+        super().__init__(parent, tr('Устройства для проверки'), (520, 520))
+        self.root.addWidget(label(tr('Один IP-адрес управления на строку. Пустые строки и пробелы игнорируются.'), "muted", wrap=True))
         self.editor = QPlainTextEdit("\n".join(ips))
         self.editor.setProperty("role", "code")
         self.editor.setPlaceholderText("10.10.4.11\n10.10.4.12")
@@ -57,7 +59,7 @@ class IpDialog(BaseDialog):
     def _validate(self):
         values = self.values()
         if not values:
-            QMessageBox.warning(self, "IP-адреса", "Введите хотя бы один IP-адрес.")
+            QMessageBox.warning(self, tr('IP-адреса'), tr('Введите хотя бы один IP-адрес.'))
             return
         bad = []
         for value in values:
@@ -67,8 +69,8 @@ class IpDialog(BaseDialog):
                 bad.append(value)
         if bad:
             answer = QMessageBox.question(
-                self, "IP-адреса",
-                "Не похожи на IP-адрес:\n" + "\n".join(bad[:10]) + "\n\nСохранить как есть (например, это DNS-имена)?",
+                self, tr('IP-адреса'),
+                tr('Не похожи на IP-адрес:\n') + "\n".join(bad[:10]) + tr('\n\nСохранить как есть (например, это DNS-имена)?'),
             )
             if answer != QMessageBox.Yes:
                 return
@@ -77,27 +79,26 @@ class IpDialog(BaseDialog):
 
 class CredentialsDialog(BaseDialog):
     def __init__(self, parent):
-        super().__init__(parent, "Доступ к устройствам", (520, 420))
+        super().__init__(parent, tr('Доступ к устройствам'), (520, 420))
         self.root.addWidget(label(
-            "Сначала пробуется основная пара. Резервная — если основная не подошла. "
-            "Хранятся в файле .env в каталоге данных SWCHECK.", "muted", wrap=True))
+            tr('Сначала пробуется основная пара. Резервная — если основная не подошла. Хранятся в файле .env в каталоге данных SWCHECK.'), "muted", wrap=True))
         pairs = data.load_credentials()
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(8)
         self.fields = []
-        for row, (caption, (user, password)) in enumerate(zip(("Основная пара", "Резервная пара · опционально"), pairs)):
+        for row, (caption, (user, password)) in enumerate(zip((tr('Основная пара'), tr('Резервная пара · опционально')), pairs)):
             grid.addWidget(label(caption, "small"), row * 2, 0, 1, 2)
             u = QLineEdit(user)
-            u.setPlaceholderText("Логин")
+            u.setPlaceholderText(tr('Логин'))
             p = QLineEdit(password)
-            p.setPlaceholderText("Пароль")
+            p.setPlaceholderText(tr('Пароль'))
             p.setEchoMode(QLineEdit.Password)
             grid.addWidget(u, row * 2 + 1, 0)
             grid.addWidget(p, row * 2 + 1, 1)
             self.fields.append((u, p))
         self.root.addLayout(grid)
-        self.show_pw = QCheckBox("Показать пароли")
+        self.show_pw = QCheckBox(tr('Показать пароли'))
         self.show_pw.toggled.connect(self._toggle)
         self.root.addWidget(self.show_pw)
         self.root.addStretch()
@@ -110,10 +111,10 @@ class CredentialsDialog(BaseDialog):
     def _save(self):
         pairs = [(u.text().strip(), p.text()) for u, p in self.fields]
         if not pairs[0][0] or not pairs[0][1]:
-            QMessageBox.warning(self, "Доступ", "Для основной пары укажите и логин, и пароль.")
+            QMessageBox.warning(self, tr('Доступ'), tr('Для основной пары укажите и логин, и пароль.'))
             return
         if bool(pairs[1][0]) != bool(pairs[1][1]):
-            QMessageBox.warning(self, "Доступ", "Для резервной пары заполните оба поля или оставьте оба пустыми.")
+            QMessageBox.warning(self, tr('Доступ'), tr('Для резервной пары заполните оба поля или оставьте оба пустыми.'))
             return
         data.save_credentials(pairs)
         self.accept()
@@ -122,30 +123,40 @@ class CredentialsDialog(BaseDialog):
 class SettingsDialog(BaseDialog):
 
     def __init__(self, parent):
-        super().__init__(parent, "Настройки", (640, 640))
+        super().__init__(parent, tr('Настройки'), (640, 640))
         from classes.integrations import load_integrations
 
         self.integrations = load_integrations()
         config = data.load_gui_config()
 
-        view = Card("Оформление")
+        view = Card(tr('Оформление'))
         row = QHBoxLayout()
-        row.addWidget(label("Тема", "muted"))
+        row.addWidget(label(tr('Тема'), "muted"))
         self.theme_box = QComboBox()
         for key, title in theme.THEME_TITLES:
-            self.theme_box.addItem(title, key)
+            self.theme_box.addItem(tr(title), key)
         saved = theme.canonical(config.get("theme", "system"))
         self.theme_box.setCurrentIndex(max(0, self.theme_box.findData(saved)))
         row.addWidget(self.theme_box)
         row.addStretch()
         view.body.addLayout(row)
+        language = QHBoxLayout()
+        language.addWidget(label(tr("Язык"), "muted"))
+        self.language_box = QComboBox()
+        self.language_box.addItem("Русский", "ru")
+        self.language_box.addItem("English", "en")
+        self.language_box.setCurrentIndex(self.language_box.findData(get_language()))
+        self.language_box.setEnabled(not getattr(parent, "worker", None))
+        language.addWidget(self.language_box)
+        language.addStretch()
+        view.body.addLayout(language)
         self.root.addWidget(view)
 
         gl = self.integrations["gitlab"]
-        card = Card("GitLab · опционально")
-        self.gl_enabled = QCheckBox("Публиковать результаты в GitLab (Generic Package + Issue объекта)")
-        self.gl_auto = QCheckBox("Публиковать каждый завершённый прогон автоматически")
-        self.gl_issue = QCheckBox("Вести одну Issue с историей проверок объекта")
+        card = Card(tr('GitLab · опционально'))
+        self.gl_enabled = QCheckBox(tr('Публиковать результаты в GitLab (Generic Package + Issue объекта)'))
+        self.gl_auto = QCheckBox(tr('Публиковать каждый завершённый прогон автоматически'))
+        self.gl_issue = QCheckBox(tr('Вести одну Issue с историей проверок объекта'))
         self.gl_url = QLineEdit(gl.get("url", ""))
         self.gl_url.setPlaceholderText("https://gitlab.example.local")
         self.gl_project = QLineEdit(str(gl.get("project_id", "")))
@@ -159,15 +170,15 @@ class SettingsDialog(BaseDialog):
         for widget in (self.gl_enabled, self.gl_auto, self.gl_issue, self.gl_url, self.gl_project, self.gl_token):
             card.body.addWidget(widget)
         test_row = QHBoxLayout()
-        self.gl_status = label("Не проверено", "small")
+        self.gl_status = label(tr('Не проверено'), "small")
         test_row.addWidget(self.gl_status, 1)
-        test_row.addWidget(button("Проверить", None, self._test_gitlab))
+        test_row.addWidget(button(tr('Проверить'), None, self._test_gitlab))
         card.body.addLayout(test_row)
         self.root.addWidget(card)
 
         nb = self.integrations["netbox"]
-        card = Card("NetBox · подготовлено, в проверке пока не используется")
-        self.nb_enabled = QCheckBox("Использовать NetBox")
+        card = Card(tr('NetBox · подготовлено, в проверке пока не используется'))
+        self.nb_enabled = QCheckBox(tr('Использовать NetBox'))
         self.nb_url = QLineEdit(nb.get("url", ""))
         self.nb_url.setPlaceholderText("https://netbox.example.local")
         self.nb_token = QLineEdit(nb.get("token", ""))
@@ -209,22 +220,22 @@ class SettingsDialog(BaseDialog):
 
 class NewObjectDialog(BaseDialog):
     def __init__(self, parent):
-        super().__init__(parent, "Новый объект", (560, 360))
+        super().__init__(parent, tr('Новый объект'), (560, 360))
         self.root.addWidget(label(
-            "Объект — площадка или этап проекта: свой com_table, список IP и история прогонов.", "muted", wrap=True))
-        self.root.addWidget(label("Название", "small"))
+            tr('Объект — площадка или этап проекта: свой com_table, список IP и история прогонов.'), "muted", wrap=True))
+        self.root.addWidget(label(tr('Название'), "small"))
         self.name = QLineEdit()
-        self.name.setPlaceholderText("Например: SKALA-POD4")
+        self.name.setPlaceholderText(tr('Например: SKALA-POD4'))
         self.root.addWidget(self.name)
-        self.root.addWidget(label("com_table · можно добавить позже", "small"))
+        self.root.addWidget(label(tr('com_table · можно добавить позже'), "small"))
         row = QHBoxLayout()
         self.table = QLineEdit()
-        self.table.setPlaceholderText("Путь к com_table.xlsx")
+        self.table.setPlaceholderText(tr('Путь к com_table.xlsx'))
         row.addWidget(self.table, 1)
-        row.addWidget(button("Выбрать…", None, self._pick))
+        row.addWidget(button(tr('Выбрать…'), None, self._pick))
         self.root.addLayout(row)
         self.root.addStretch()
-        self.add_actions("Создать", self._check)
+        self.add_actions(tr('Создать'), self._check)
 
     def _pick(self):
         path, _ = QFileDialog.getOpenFileName(self, "com_table", "", "Excel (*.xlsx)")
@@ -233,22 +244,22 @@ class NewObjectDialog(BaseDialog):
 
     def _check(self):
         if not self.name.text().strip():
-            QMessageBox.warning(self, "Новый объект", "Укажите название объекта.")
+            QMessageBox.warning(self, tr('Новый объект'), tr('Укажите название объекта.'))
             return
         self.accept()
 
 
 class LogDialog(BaseDialog):
     def __init__(self, parent, text: str):
-        super().__init__(parent, "Журнал проверки", (900, 620))
-        view = QPlainTextEdit(text or "Журнал пуст.")
+        super().__init__(parent, tr('Журнал проверки'), (900, 620))
+        view = QPlainTextEdit(text or tr('Журнал пуст.'))
         view.setReadOnly(True)
         view.setProperty("role", "code")
         view.setLineWrapMode(QPlainTextEdit.NoWrap)
         self.root.addWidget(view, 1)
         row = QHBoxLayout()
         row.addStretch()
-        row.addWidget(button("Закрыть", "primary", self.accept))
+        row.addWidget(button(tr('Закрыть'), "primary", self.accept))
         self.root.addLayout(row)
 
 
@@ -281,13 +292,13 @@ HELP_TEXT = """\
 
 class HelpDialog(BaseDialog):
     def __init__(self, parent):
-        super().__init__(parent, "Как пользоваться SWCHECK", (760, 600))
-        view = QPlainTextEdit(HELP_TEXT)
+        super().__init__(parent, tr('Как пользоваться SWCHECK'), (760, 600))
+        view = QPlainTextEdit(tr(HELP_TEXT))
         view.setReadOnly(True)
         self.root.addWidget(view, 1)
         row = QHBoxLayout()
         row.addStretch()
-        row.addWidget(button("Закрыть", "primary", self.accept))
+        row.addWidget(button(tr('Закрыть'), "primary", self.accept))
         self.root.addLayout(row)
 
 
@@ -296,17 +307,17 @@ def import_commutation(parent, target_path=None) -> str | None:
     import pandas as pd
     from classes.tk_parser import extract_commutation_data
 
-    paths, _ = QFileDialog.getOpenFileNames(parent, "Выбрать ИК или КЖ", "", "Excel (*.xlsx *.xlsm)")
+    paths, _ = QFileDialog.getOpenFileNames(parent, tr('Выбрать ИК или КЖ'), "", "Excel (*.xlsx *.xlsm)")
     if not paths:
         return None
     rows, detected, errors = extract_commutation_data(paths)
     if not rows:
-        QMessageBox.warning(parent, "Формат не распознан",
-                            "Не удалось получить данные коммутации.\n\n" + "\n".join(errors[:8]))
+        QMessageBox.warning(parent, tr('Формат не распознан'),
+                            tr('Не удалось получить данные коммутации.\n\n') + "\n".join(errors[:8]))
         return None
     out = target_path
     if not out:
-        out, _ = QFileDialog.getSaveFileName(parent, "Сохранить com_table", "com_table.xlsx", "Excel (*.xlsx)")
+        out, _ = QFileDialog.getSaveFileName(parent, tr('Сохранить com_table'), "com_table.xlsx", "Excel (*.xlsx)")
         if not out:
             return None
         if not out.lower().endswith(".xlsx"):
@@ -314,6 +325,5 @@ def import_commutation(parent, target_path=None) -> str | None:
     with pd.ExcelWriter(out, engine="openpyxl") as writer:
         pd.DataFrame(rows).to_excel(writer, index=False, sheet_name="Коммутация")
     if errors:
-        QMessageBox.information(parent, "com_table", f"Создано связей: {len(rows)} ({', '.join(sorted(detected))}).\n\n"
-                                "Не распознано:\n" + "\n".join(errors[:8]))
+        QMessageBox.information(parent, "com_table", tr('Создано связей: {} ({}).\n\nНе распознано:\n').format(len(rows), ', '.join(sorted(detected))) + "\n".join(errors[:8]))
     return str(out)

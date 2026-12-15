@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+from classes.i18n import tr
+
 import io
 import sys
 import threading
@@ -52,7 +54,7 @@ class CheckWorker(QRunnable):
                     **self.kwargs,
                 )
             if not result_file:
-                self.signals.failed.emit("Проверка не выполнена: нет устройств для опроса.", log.getvalue())
+                self.signals.failed.emit(tr('Проверка не выполнена: нет устройств для опроса.'), log.getvalue())
                 return
             self.signals.finished.emit({
                 "result_file": str(result_file), "checked": checked, "skipped": skipped,

@@ -1,6 +1,8 @@
 """Главное окно SWCHECK: объекты слева, вкладки Проверка / Результат / История."""
 from __future__ import annotations
 
+from classes.i18n import get_language, set_language, tr
+
 import os
 import subprocess
 import sys
@@ -27,7 +29,7 @@ def open_path(path, parent=None) -> None:
     try:
         target = Path(path).expanduser().resolve()
         if not target.exists():
-            raise FileNotFoundError(f"Не найдено: {target}")
+            raise FileNotFoundError(tr('Не найдено: {}').format(target))
         if sys.platform.startswith("win"):
             os.startfile(str(target))  # noqa: S606 — штатный способ Windows
         elif sys.platform == "darwin":
@@ -35,7 +37,7 @@ def open_path(path, parent=None) -> None:
         else:
             subprocess.Popen(["xdg-open", str(target)])
     except Exception as exc:  # noqa: BLE001
-        QMessageBox.warning(parent, "Не удалось открыть", str(exc))
+        QMessageBox.warning(parent, tr('Не удалось открыть'), str(exc))
 
 
 class ObjectButton(QPushButton):
@@ -79,7 +81,7 @@ class Sidebar(QWidget):
         brand.addStretch()
         lay.addLayout(brand)
 
-        lay.addWidget(label("ОБЪЕКТЫ", "eyebrow"))
+        lay.addWidget(label(tr('ОБЪЕКТЫ'), "eyebrow"))
         self.list_box = QWidget()
         self.list_layout = QVBoxLayout(self.list_box)
         self.list_layout.setContentsMargins(0, 0, 0, 0)
@@ -88,9 +90,9 @@ class Sidebar(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setWidget(self.list_box)
         lay.addWidget(scroll, 1)
-        lay.addWidget(button("+ Новый объект", "dashed", window.create_object))
-        lay.addWidget(button("Настройки", "ghost", window.show_settings))
-        lay.addWidget(button("Справка", "ghost", window.show_help))
+        lay.addWidget(button(tr('+ Новый объект'), "dashed", window.create_object))
+        lay.addWidget(button(tr('Настройки'), "ghost", window.show_settings))
+        lay.addWidget(button(tr('Справка'), "ghost", window.show_help))
 
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
@@ -107,8 +109,8 @@ class Sidebar(QWidget):
                 item.widget().deleteLater()
         for ws in objects:
             self._add(ws.key, ws.name)
-        self._add(NO_OBJECT, "Без объекта")
-        self.buttons[NO_OBJECT].set_state("разовая проверка по файлу")
+        self._add(NO_OBJECT, tr('Без объекта'))
+        self.buttons[NO_OBJECT].set_state(tr('разовая проверка по файлу'))
         self.list_layout.addStretch()
         if selected_key in self.buttons:
             self.buttons[selected_key].setChecked(True)
@@ -139,6 +141,9 @@ class MainWindow(QMainWindow):
         self.last_log = ""
         self.shown_result: str | None = None
 
+        self._build_ui()
+
+    def _build_ui(self):
         central = QWidget()
         root = QHBoxLayout(central)
         root.setContentsMargins(0, 0, 0, 0)
@@ -198,7 +203,7 @@ class MainWindow(QMainWindow):
         self.tabs.setExclusive(True)
         tabs = QHBoxLayout()
         tabs.setSpacing(2)
-        for index, caption in enumerate(("Проверка", "Результат", "История")):
+        for index, caption in enumerate((tr('Проверка'), tr('Результат'), tr('История'))):
             tab = button(caption, "tab")
             tab.setCheckable(True)
             tab.clicked.connect(lambda _=False, i=index: self.set_tab(i))
@@ -206,7 +211,7 @@ class MainWindow(QMainWindow):
             tabs.addWidget(tab)
         row.addLayout(tabs)
         row.addStretch()
-        self.folder_btn = button("Папка объекта", None, self.open_object_folder)
+        self.folder_btn = button(tr('Папка объекта'), None, self.open_object_folder)
         row.addWidget(self.folder_btn)
         return header
 
@@ -225,7 +230,7 @@ class MainWindow(QMainWindow):
 
     def select_object(self, key: str) -> None:
         if self.worker and key != self.key:
-            QMessageBox.information(self, "Идёт проверка", "Дождитесь окончания проверки или остановите её.")
+            QMessageBox.information(self, tr('Идёт проверка'), tr('Дождитесь окончания проверки или остановите её.'))
             self.sidebar.buttons[self.key].setChecked(True)
             return
         self.key = key
@@ -233,8 +238,8 @@ class MainWindow(QMainWindow):
         data.save_gui_config(workspace_key=None if key == NO_OBJECT else key)
         if key in self.sidebar.buttons:
             self.sidebar.buttons[key].setChecked(True)
-        self.title.setText(self.ws.name if self.ws else "Без объекта")
-        self.folder_btn.setText("Папка объекта" if self.ws else "Папка com_table")
+        self.title.setText(self.ws.name if self.ws else tr('Без объекта'))
+        self.folder_btn.setText(tr('Папка объекта') if self.ws else tr('Папка com_table'))
         self.tabs.button(2).setEnabled(self.ws is not None)
         self.refresh_all()
         self.set_tab(0 if self.stack.currentIndex() == 2 and not self.ws else self.stack.currentIndex())
@@ -246,7 +251,7 @@ class MainWindow(QMainWindow):
         try:
             ws = self.manager.create(dlg.name.text().strip(), table=dlg.table.text().strip() or None, ips=[])
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, "Новый объект", str(exc))
+            QMessageBox.warning(self, tr('Новый объект'), str(exc))
             return
         self.key = ws.key
         self.reload_objects()
@@ -283,7 +288,7 @@ class MainWindow(QMainWindow):
                 when = datetime.fromisoformat(run.get("created_at", "")).astimezone().strftime("%d.%m %H:%M")
             except (TypeError, ValueError):
                 when = ""
-            return f"{run.get('run_id')} · {'Retry' if run.get('retry') else 'Полная'} · {when}"
+            return f"{run.get('run_id')} · {'Retry' if run.get('retry') else tr('Полная')} · {when}"
         return Path(path).name if path else ""
 
     def refresh_all(self) -> None:
@@ -300,15 +305,15 @@ class MainWindow(QMainWindow):
             ws = self.manager.get(key)
             run = ws.latest_completed_run() if ws else None
             if self.worker and key == self.key:
-                btn.set_state("идёт проверка…", "info")
+                btn.set_state(tr('идёт проверка…'), "info")
             elif not run:
-                btn.set_state("ещё не запускался")
+                btn.set_state(tr('ещё не запускался'))
             else:
                 problems = (run.get("summary") or {}).get("Требуют внимания")
                 if problems == 0:
-                    btn.set_state(f"{run.get('run_id')} · без проблем", "ok")
+                    btn.set_state(tr('{} · без проблем').format(run.get('run_id')), "ok")
                 elif problems:
-                    btn.set_state(f"{run.get('run_id')} · проблем: {problems}", "bad")
+                    btn.set_state(tr('{} · проблем: {}').format(run.get('run_id'), problems), "bad")
                 else:
                     btn.set_state(run.get("run_id", ""))
 
@@ -318,7 +323,7 @@ class MainWindow(QMainWindow):
         table = self.table_path()
         info = data.validate_com_table(table, data.known_switch_hosts(path)) if table else None
         pairs = data.load_credentials()
-        users = [user + (" (резервная)" if index else "") for index, (user, pw) in enumerate(pairs) if user and pw]
+        users = [user + (tr(' (резервная)') if index else "") for index, (user, pw) in enumerate(pairs) if user and pw]
         last = None
         if path:
             try:
@@ -338,29 +343,30 @@ class MainWindow(QMainWindow):
             self.check_page.table_meta.setToolTip(str(expected))
             self.folder_btn.setToolTip(str(self.ws.path))
             if not table:
-                self.check_page.table_meta.setText(f"Файл не найден:\n{expected}")
+                self.check_page.table_meta.setText(tr('Файл не найден:\n{}').format(expected))
         else:
             self.check_page.table_meta.setToolTip(table or "")
             self.folder_btn.setToolTip(str(Path(table).parent) if table else "")
 
     def show_result(self, path: str | None, run: dict | None = None) -> None:
         self.shown_result = path
+        self.shown_run = run
         result = None
         if path:
             try:
                 result = data.load_result(path)
             except Exception as exc:  # noqa: BLE001
-                QMessageBox.warning(self, "Результат", f"Не удалось прочитать {path}:\n{exc}")
+                QMessageBox.warning(self, tr('Результат'), tr('Не удалось прочитать {}:\n{}').format(path, exc))
         retry_text = None
         if result and result.problems:
             preview = data.retry_preview(path, data.read_ip_list(self.ips_file()))
             if preview:
-                retry_text = f"Перепроверить {preview.problems} · {preview.devices} устр."
+                retry_text = tr('Перепроверить {} · {} устр.').format(preview.problems, preview.devices)
         caption = self._run_caption(run, path) if path else ""
         if result is not None and run and run.get("retry"):
-            caption += f"\nПовторно проверено связей: {result.total}"
+            caption += tr('\nПовторно проверено связей: {}').format(result.total)
             if run.get("parent_run_id"):
-                caption += f" · из {run['parent_run_id']}"
+                caption += tr(' · из {}').format(run['parent_run_id'])
         self.results_page.show_result(result, caption, retry_text)
 
     def _history_view(self, run: dict) -> None:
@@ -377,7 +383,7 @@ class MainWindow(QMainWindow):
     def _set_table(self, path: str) -> None:
         info = data.validate_com_table(path)
         if not info.valid:
-            QMessageBox.warning(self, "com_table", f"Файл не подходит:\n{info.error}")
+            QMessageBox.warning(self, "com_table", tr('Файл не подходит:\n{}').format(info.error))
             return
         if self.ws:
             self.ws.set_source_table(path)
@@ -387,7 +393,7 @@ class MainWindow(QMainWindow):
         self.refresh_check()
 
     def choose_table(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Выбрать com_table", "", "Excel (*.xlsx)")
+        path, _ = QFileDialog.getOpenFileName(self, tr('Выбрать com_table'), "", "Excel (*.xlsx)")
         if path:
             self._set_table(path)
 
@@ -408,7 +414,47 @@ class MainWindow(QMainWindow):
         dlg = dialogs.SettingsDialog(self)
         if dlg.exec() == QDialog.Accepted:
             self.apply_theme(dlg.selected_theme())
-            self.refresh_check()
+            language = dlg.language_box.currentData()
+            if language != get_language() and not self.worker:
+                try:
+                    set_language(language)
+                except OSError as exc:
+                    QMessageBox.warning(self, tr("Настройки"), str(exc))
+                    return
+                self._retranslate()
+            else:
+                self.refresh_check()
+
+    def _retranslate(self):
+        """Recreate labels without changing the workspace or historical retry source."""
+        tab = self.stack.currentIndex()
+        path, run = self.shown_result, self.shown_run
+        workers = self.check_page.workers.value()
+        debug = self.check_page.debug_check.isChecked()
+        publish = self.check_page.gitlab_check.isChecked()
+        search = self.results_page.search.text()
+        mode = self.results_page.proxy.mode
+        details = not self.results_page.details_scroll.isHidden()
+        selected = self.results_page.view.currentIndex().row()
+        history = self.history_page.table.currentRow()
+        self.tabs.deleteLater()
+        self._build_ui()
+        if path != self.shown_result:
+            self.show_result(path, run)
+        self.check_page.workers.setValue(workers)
+        self.check_page.debug_check.setChecked(debug)
+        self.check_page.gitlab_check.setChecked(publish)
+        self.results_page.search.setText(search)
+        for chip in self.results_page.chips:
+            if chip.property("filterMode") == mode:
+                chip.click()
+                break
+        self.results_page.details_scroll.setVisible(details)
+        if selected >= 0:
+            self.results_page.view.selectRow(selected)
+        if history >= 0:
+            self.history_page.table.selectRow(history)
+        self.set_tab(tab)
 
     def show_help(self) -> None:
         dialogs.HelpDialog(self).exec()
@@ -429,11 +475,11 @@ class MainWindow(QMainWindow):
         if retry:
             source = from_result or latest
             if not source:
-                QMessageBox.information(self, "Retry", "Нет результата для повторной проверки.")
+                QMessageBox.information(self, "Retry", tr('Нет результата для повторной проверки.'))
                 return
             preview = data.retry_preview(source, data.read_ip_list(self.ips_file()))
             if not preview or not preview.problems:
-                QMessageBox.information(self, "Retry", "В результате нет проблем для повторной проверки.")
+                QMessageBox.information(self, "Retry", tr('В результате нет проблем для повторной проверки.'))
                 return
             if parent_run_id is None and latest_run and source == latest:
                 parent_run_id = latest_run.get("run_id")
@@ -466,7 +512,7 @@ class MainWindow(QMainWindow):
         worker.signals.failed.connect(self._failed)
         worker.signals.cancelled.connect(self._cancelled)
         self.worker = worker
-        title = ("Перепроверка проблем" if retry else "Полная проверка") + (f" · {run_id}" if run_id else "")
+        title = (tr('Перепроверка проблем') if retry else tr('Полная проверка')) + (f" · {run_id}" if run_id else "")
         cp.run_panel.begin(title, cp.workers.value(), debug)
         cp.show_running(True)
         self.set_tab(0)
@@ -507,9 +553,9 @@ class MainWindow(QMainWindow):
         self.refresh_all()
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Critical)
-        box.setWindowTitle("Ошибка проверки")
+        box.setWindowTitle(tr('Ошибка проверки'))
         box.setText(message)
-        log_btn = box.addButton("Журнал", QMessageBox.ActionRole)
+        log_btn = box.addButton(tr('Журнал'), QMessageBox.ActionRole)
         box.addButton(QMessageBox.Close)
         box.exec()
         if box.clickedButton() is log_btn:
@@ -532,7 +578,7 @@ class MainWindow(QMainWindow):
                                   outcome["checked"], outcome["skipped"])
         publisher.signals.finished.connect(self._published)
         publisher.signals.failed.connect(lambda text: QMessageBox.warning(
-            self, "GitLab", "Локальный результат сохранён, но публикация не выполнена.\n\n" + text[-1500:]))
+            self, "GitLab", tr('Локальный результат сохранён, но публикация не выполнена.\n\n') + text[-1500:]))
         self.pool.start(publisher)
 
     def _published(self, result: dict) -> None:
@@ -540,11 +586,11 @@ class MainWindow(QMainWindow):
             meta = self.ws.load_meta()
             meta.setdefault("gitlab", {}).update(issue_iid=result["issue_iid"], issue_web_url=result.get("issue_web_url"))
             self.ws.save_meta(meta)
-        self.statusBar().showMessage(f"GitLab: опубликовано {result.get('package_version')}", 8000)
+        self.statusBar().showMessage(tr('GitLab: опубликовано {}').format(result.get('package_version')), 8000)
 
     def closeEvent(self, event) -> None:
         if self.worker:
-            answer = QMessageBox.question(self, "Идёт проверка", "Остановить проверку и закрыть окно?")
+            answer = QMessageBox.question(self, tr('Идёт проверка'), tr('Остановить проверку и закрыть окно?'))
             if answer != QMessageBox.Yes:
                 event.ignore()
                 return
@@ -554,6 +600,8 @@ class MainWindow(QMainWindow):
 
 def run() -> None:
     app = QApplication(sys.argv)
+    from gui.standard_translator import install_standard_translator
+    install_standard_translator(app)
     app.setApplicationName("SWCHECK")
     app.setStyle("Fusion")
     theme.load_fonts()

@@ -17,6 +17,7 @@ from dotenv import dotenv_values
 from app_paths import CONFIG_FILE, ENV_FILE
 from classes import reason_codes as RC
 from classes import result_io
+from classes.i18n import tr
 from classes.tk_parser import REQUIRED_COM_TABLE_COLUMNS
 
 OK_TEXT = RC.STATUS_LABELS[RC.OK]
@@ -104,14 +105,14 @@ class TableInfo:
 def validate_com_table(path, switch_hosts: set[str] | None = None) -> TableInfo:
     """Пригоден ли Excel для запуска. Обязательны только 4 колонки связи."""
     if not path or not Path(path).exists():
-        return TableInfo(False, error="Файл не найден")
+        return TableInfo(False, error=tr("Файл не найден"))
     try:
         sheets = result_io.sheet_names(path)
         all_sheet = result_io.find_sheet(sheets, "all")
         df = pd.read_excel(path, sheet_name=all_sheet or 0)
         missing = [c for c in REQUIRED_COM_TABLE_COLUMNS if c not in df.columns]
         if missing:
-            return TableInfo(False, error="Нет обязательных колонок: " + ", ".join(missing))
+            return TableInfo(False, error=tr("Нет обязательных колонок") + ": " + ", ".join(missing))
         useful = df.dropna(subset=REQUIRED_COM_TABLE_COLUMNS, how="any")
         for column in REQUIRED_COM_TABLE_COLUMNS:
             useful = useful[useful[column].astype(str).str.strip().ne("")]
@@ -251,7 +252,7 @@ def worst_lane(value) -> str:
     if not numbers:
         return _text(value)
     worst = min(numbers)
-    return f"{worst:.2f}" + (f" · {len(numbers)} линии" if len(numbers) > 1 else "")
+    return f"{worst:.2f}" + (f" · {len(numbers)} {tr('линии')}" if len(numbers) > 1 else "")
 
 
 def optics_summary(value, status) -> str:
@@ -267,14 +268,14 @@ def optics_summary(value, status) -> str:
         except ValueError:
             continue
     if not readings:
-        return "Нет данных"
+        return tr("Нет данных")
     if status == "No Signal" or all(power <= NO_SIGNAL_DBM for _, power in readings):
-        return "Нет сигнала"
+        return tr("Нет сигнала")
     lane, power = max(
         readings, key=lambda reading: max(SIGNAL_MIN_DBM - reading[1], reading[1] - SIGNAL_MAX_DBM)
     )
     if lane_bad(power):
-        return f"L{lane}: {power:.2f}\nВне порога"
+        return f"L{lane}: {power:.2f}\n{tr('Вне порога')}"
     return worst_lane(value)
 
 

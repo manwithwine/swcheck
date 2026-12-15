@@ -15,6 +15,7 @@ from __future__ import annotations
 import pandas as pd
 
 from classes import reason_codes as RC
+from classes.report_translations import canonical_report_text
 
 SHEETS = {
     "problems": ("Проблемы", "Problems"),
@@ -42,7 +43,13 @@ def find_sheet(names, key: str) -> str | None:
 def read_sheet(path, key: str, names=None) -> pd.DataFrame | None:
     names = names if names is not None else sheet_names(path)
     name = find_sheet(names, key)
-    return pd.read_excel(path, sheet_name=name) if name else None
+    if not name:
+        return None
+    df = pd.read_excel(path, sheet_name=name)
+    for column in ("status", "hint"):
+        if column in df:
+            df[column] = df[column].map(canonical_report_text)
+    return df
 
 
 def status_series(df: pd.DataFrame) -> pd.Series:

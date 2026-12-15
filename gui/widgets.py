@@ -1,6 +1,8 @@
 """Небольшие переиспользуемые виджеты. Стили — в theme.build_qss()."""
 from __future__ import annotations
 
+from classes.i18n import tr
+
 from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (
@@ -304,7 +306,7 @@ class ProblemsChart(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         if not self.items:
             p.setPen(theme.color("muted"))
-            p.drawText(self.rect(), Qt.AlignCenter, "Прогонов пока нет")
+            p.drawText(self.rect(), Qt.AlignCenter, tr('Прогонов пока нет'))
             return
         top, bottom = 22, 24
         height = self.height() - top - bottom

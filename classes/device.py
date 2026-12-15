@@ -1,4 +1,5 @@
 import re
+from classes.i18n import tr
 
 from netmiko import ConnectHandler
 try:
@@ -39,7 +40,7 @@ class Device:
                 self._prompt = self.find_prompt()
                 self.connection.base_prompt = self._prompt
             except Exception as exc:
-                raise NetmikoTimeoutException(f"SSH подключён, CLI-приглашение не получено: {exc}") from exc
+                raise NetmikoTimeoutException(tr("SSH подключён, CLI-приглашение не получено: {exc}").format(exc=exc)) from exc
             self.last_reason_code = None
             return True
         except NetmikoAuthenticationException as exc:
@@ -56,7 +57,7 @@ class Device:
                 self.disconnect()
             except Exception:
                 pass  # Preserve the original connection or prompt error.
-        print(f"Не удалось подключиться к {self.ip}: {self.last_error}")
+        print(tr("Не удалось подключиться к {ip}: {error}").format(ip=self.ip, error=self.last_error))
         return False
 
     def send_detection_command(self, command: str):
@@ -67,13 +68,13 @@ class Device:
         vendor matches (for example BCOM in the command text on Huawei).
         """
         if not self.connection:
-            raise RuntimeError("Нет активного подключения для выполнения команд.")
+            raise RuntimeError(tr("Нет активного подключения для выполнения команд."))
         return self._send_expecting_prompt(command)
 
     def send_command(self, command: str):
         """Normal data collection keeps the legacy pipe behaviour."""
         if not self.connection:
-            raise RuntimeError("Нет активного подключения для выполнения команд.")
+            raise RuntimeError(tr("Нет активного подключения для выполнения команд."))
         if "|" in command:
             return self.connection.send_command_timing(command)
         return self._send_expecting_prompt(command)
@@ -87,10 +88,10 @@ class Device:
     def find_prompt(self):
         """Приглашение CLI (например, 'MC-LAG-SW-1#') — источник hostname для платформ без команды hostname."""
         if not self.connection:
-            raise RuntimeError("Нет активного подключения для выполнения команд.")
+            raise RuntimeError(tr("Нет активного подключения для выполнения команд."))
         prompt = self.connection.find_prompt(pattern=self._CLI_PROMPT).strip()
         if not re.fullmatch(self._CLI_PROMPT, prompt):
-            raise ValueError(f"Неподходящее CLI-приглашение: {prompt!r}")
+            raise ValueError(tr("Неподходящее CLI-приглашение: {prompt!r}").format(prompt=prompt))
         return prompt
 
     def disconnect(self):

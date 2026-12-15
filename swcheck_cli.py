@@ -7,7 +7,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import sys
 from pathlib import Path
+from classes.i18n import tr
+from classes.cli_language import add_language_option, apply_language_option
 
 from classes.integrations import load_integrations, publish_run
 from classes.project_context import ProjectContext
@@ -21,14 +25,14 @@ def _manager(args):
 def _require(manager, key):
     ws = manager.get(key)
     if not ws:
-        raise SystemExit(f"Объект '{key}' не найден. Используйте: swcheck_cli.py object list")
+        raise SystemExit(tr("Объект '{key}' не найден. Используйте: swcheck_cli.py object list").format(key=key))
     return ws
 
 
 def cmd_object_list(args):
     items = _manager(args).list()
     if not items:
-        print("Объекты пока не созданы.")
+        print(tr("Объекты пока не созданы."))
         return
     for ws in items:
         latest = ws.latest_run()
@@ -44,7 +48,7 @@ def _read_ips_file(path):
 
 def cmd_object_create(args):
     ws = _manager(args).create(args.name, table=args.table, ips=_read_ips_file(args.ips))
-    print(f"Создан объект: {ws.name} ({ws.key})")
+    print(tr("Создан объект: {name} ({key})").format(name=ws.name, key=ws.key))
     print(ws.path)
 
 
@@ -69,7 +73,7 @@ def cmd_object_set_ips(args):
     ws = _require(_manager(args), args.object)
     ips = _read_ips_file(args.ips)
     ws.write_ips(ips)
-    print(f"Сохранено IP: {len(ips)}")
+    print(tr("Сохранено IP: {count}").format(count=len(ips)))
 
 
 def _publish_if_requested(args, ws, result_file, retry, checked, skipped):
@@ -77,7 +81,7 @@ def _publish_if_requested(args, ws, result_file, retry, checked, skipped):
         return None
     settings = load_integrations().get("gitlab", {})
     if not settings.get("enabled"):
-        raise RuntimeError("GitLab integration отключена в настройках")
+        raise RuntimeError(tr("GitLab integration отключена в настройках"))
     result = publish_run(
         settings,
         str(result_file),
@@ -98,16 +102,16 @@ def _publish_if_requested(args, ws, result_file, retry, checked, skipped):
 def _run_workspace(args, retry=False):
     ws = _require(_manager(args), args.object)
     if not ws.source_table.exists():
-        raise SystemExit("У объекта нет source/com_table.xlsx")
+        raise SystemExit(tr("У объекта нет source/com_table.xlsx"))
     if not ws.read_ips():
-        raise SystemExit("У объекта пустой ips.txt")
+        raise SystemExit(tr("У объекта пустой ips.txt"))
 
     source = ws.source_table
     parent = None
     latest = ws.latest_completed_run()
     if retry:
         if not latest:
-            raise SystemExit("Нет завершённого run для retry")
+            raise SystemExit(tr("Нет завершённого run для retry"))
         source = Path(latest["result_file"])
         parent = latest.get("run_id")
 
@@ -129,7 +133,7 @@ def _run_workspace(args, retry=False):
             use_vendor_cache=not args.no_vendor_cache,
         )
         if not result_file:
-            raise RuntimeError("Проверка не выполнена: нет устройств для опроса (см. вывод выше)")
+            raise RuntimeError(tr("Проверка не выполнена: нет устройств для опроса (см. вывод выше)"))
         ws.finalize_run(run_id, result_file=result_file, checked=checked, skipped=skipped,
                         debug_dir=str(debug_dir) if debug_dir else None)
         print(f"Run: {run_id}")
@@ -141,7 +145,7 @@ def _run_workspace(args, retry=False):
     try:
         _publish_if_requested(args, ws, result_file, retry, checked, skipped)
     except Exception as exc:
-        print(f"GitLab: публикация не выполнена, локальный результат сохранён: {exc}")
+        print(tr("GitLab: публикация не выполнена, локальный результат сохранён: {exc}").format(exc=exc))
 
 
 def cmd_check(args):
@@ -156,7 +160,7 @@ def cmd_history(args):
     ws = _require(_manager(args), args.object)
     runs = ws.runs()
     if not runs:
-        print("История пуста.")
+        print(tr("История пуста."))
         return
     for run in runs:
         summary = run.get("summary", {})
@@ -167,12 +171,42 @@ def cmd_history(args):
         )
 
 
+def _standalone_console():
+    """Only pause a packaged Windows app with its own interactive console."""
+    if (sys.platform != "win32" or not getattr(sys, "frozen", False)
+            or os.environ.get("CI") or not sys.stdin or not sys.stdout
+            or not sys.stdin.isatty() or not sys.stdout.isatty()):
+        return False
+    import ctypes
+
+    # An existing PowerShell/cmd session also has a shell attached.
+    pids = (ctypes.c_ulong * 2)()
+    return ctypes.windll.kernel32.GetConsoleProcessList(pids, len(pids)) == 1
+
+
 def build_parser():
-    parser = argparse.ArgumentParser(prog="swcheck_cli.py", description="SWCHECK CLI для объектов и повторных проверок")
-    parser.add_argument("--projects-dir", help="Альтернативный каталог объектов (по умолчанию <SWCHECK>/projects)")
+    frozen = getattr(sys, "frozen", False)
+    prog = Path(sys.executable).name if frozen else "swcheck_cli.py"
+    command = (".\\" if sys.platform == "win32" else "./") + prog if frozen else "python swcheck_cli.py"
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description=tr("SWCHECK CLI для объектов и повторных проверок"),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            tr("Откройте терминал в папке программы и выполните команду.\n") +
+            tr("Примеры (замените demo-lab на имя своего объекта):\n\n") +
+            f"  {command} object list\n"
+            f"  {command} check demo-lab\n"
+            f"  {command} retry demo-lab\n"
+            f"  {command} history demo-lab\n"
+            f"  {command} check --help"
+        ),
+    )
+    add_language_option(parser)
+    parser.add_argument("--projects-dir", help=tr("Альтернативный каталог объектов (по умолчанию <SWCHECK>/projects)"))
     subs = parser.add_subparsers(dest="command", required=True)
 
-    obj = subs.add_parser("object", help="Управление объектами")
+    obj = subs.add_parser("object", help=tr("Управление объектами"))
     obj_sub = obj.add_subparsers(dest="object_command", required=True)
     p = obj_sub.add_parser("list"); p.set_defaults(func=cmd_object_list)
     p = obj_sub.add_parser("create"); p.add_argument("name"); p.add_argument("--table"); p.add_argument("--ips"); p.set_defaults(func=cmd_object_create)
@@ -180,23 +214,32 @@ def build_parser():
     p = obj_sub.add_parser("set-table"); p.add_argument("object"); p.add_argument("table"); p.set_defaults(func=cmd_object_set_table)
     p = obj_sub.add_parser("set-ips"); p.add_argument("object"); p.add_argument("ips"); p.set_defaults(func=cmd_object_set_ips)
 
-    for name, func, help_text in (("check", cmd_check, "Полная проверка объекта"), ("retry", cmd_retry, "Повторить только Problems последнего run")):
+    for name, func, help_text in (("check", cmd_check, tr("Полная проверка объекта")), ("retry", cmd_retry, tr("Повторить только Problems последнего run"))):
         p = subs.add_parser(name, help=help_text)
         p.add_argument("object")
         p.add_argument("--workers", type=int, default=6)
         p.add_argument("--debug", action="store_true")
         p.add_argument("--publish-gitlab", action="store_true")
-        p.add_argument("--no-vendor-cache", action="store_true", help="Всегда определять вендора заново")
+        p.add_argument("--no-vendor-cache", action="store_true", help=tr("Всегда определять вендора заново"))
         if name == "retry":
-            p.add_argument("--all-devices", action="store_true", help="Опросить все IP, а не только нужные для Problems")
+            p.add_argument("--all-devices", action="store_true", help=tr("Опросить все IP, а не только нужные для Problems"))
         p.set_defaults(func=func)
 
-    p = subs.add_parser("history", help="История runs объекта"); p.add_argument("object"); p.set_defaults(func=cmd_history)
+    p = subs.add_parser("history", help=tr("История runs объекта")); p.add_argument("object"); p.set_defaults(func=cmd_history)
     return parser
 
 
 def cli():
-    args = build_parser().parse_args()
+    apply_language_option()
+    parser = build_parser()
+    if len(sys.argv) == 1 and _standalone_console():
+        parser.print_help()
+        try:
+            input(tr("\nНажмите Enter, чтобы закрыть окно..."))
+        except (EOFError, KeyboardInterrupt):
+            pass
+        return
+    args = parser.parse_args()
     args.func(args)
 
 

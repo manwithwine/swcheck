@@ -4,39 +4,49 @@
 
 SWCHECK checks physical network cabling against an Excel plan. It connects to switches over SSH, compares LLDP neighbors with the expected host and port, and adds interface state and optical readings to the report. The desktop app and CLI use the same checks on Windows and Linux.
 
-**[Download a release](https://github.com/manwithwine/swcheck/releases)** · [Excel template](com_table_sample.xlsx) · [Architecture (Russian)](ARCHITECTURE.md)
+**[Download a release](https://github.com/manwithwine/swcheck/releases)** · [Excel template](data/com_table_sample.xlsx) · [Architecture (Russian)](ARCHITECTURE.md)
+
+## Choose a language
+
+SWCHECK starts in Russian. Open **Settings** in the sidebar, select **English** in the language dropdown and save. You can also start in English by placing a plain text file named `language.txt` containing `en` in the [data directory](#workspaces-and-cli) before launch.
+
+The interface updates immediately. Finish or stop an active check before switching. The desktop app and CLI share the preference when using the same data directory. Override it for one command with `--lang en` or `--lang ru` before the subcommand.
+
+```powershell
+.\SWCHECK-CLI.exe --lang en --help
+.\SWCHECK-CLI.exe --lang en object list
+.\SWCHECK-CLI.exe --lang en retry demo-lab
+```
+
+New reports use the selected language. Existing workspaces and reports need no conversion. Retry reads reports in either language, including older workbooks. Device output, technical column names, reason codes and user data keep their original values.
 
 ## First check
 
 1. On Windows, extract the complete GUI archive if available in the release. Keep `SWCHECK.exe` and `_internal` together. Alternatively, [run from source](#run-from-source).
 2. Prepare management IPs (one per line) and SSH credentials with permission to run the driver's commands. Check that the switches receive LLDP advertisements from their neighbors. For Linux servers, verify the hostname and port advertised by the LLDP agent.
-3. Create a workspace, enter the switch IPs and credentials, and load a copy of the [template](com_table_sample.xlsx). Use one row per planned link, for example:
+3. Create a workspace, enter the switch IPs and credentials, and load a copy of the [template](data/com_table_sample.xlsx). Use one row per planned link, for example:
 
 | local_host | local_port | remote_host | remote_port |
 |---|---|---|---|
 | leaf-01 | ce1 | spine-01 | ce29 |
 
-4. Run **Полная проверка** (full check). Open **Результат** (results), filter by status or search by host, port, rack or cable. Copy the troubleshooting note for the installer. It includes cable numbers, racks, units and patch panels when supplied.
+4. Run **Full check**. Open **Results**, filter by status or search by host, port, rack or cable. Select **Copy for installer** to include the cable number, racks, units and patch panels when supplied.
 5. After repairs, use **Retry** to recheck problem rows. Finish with a full check to catch changes to previously correct links.
 
-The GUI and workbook labels are in Russian. **История** (history) shows earlier runs and lets you open a workbook or retry a selected run. **Без объекта** runs a one-off check without a workspace.
+**History** shows earlier runs and lets you open a workbook or retry a selected run. **No workspace** runs a one-off check without a workspace.
 
 ### Import existing plans
 
-Use **Создать из ИК / КЖ** to convert one or more files of the same type. Installation workbooks use the `L1 links` sheet. For cable schedules, the importer scans the first 30 rows of each sheet for these headers in any order:
-
-- `№ кабеля`
-- `Наименование устройства Source` and `Порт Source`
-- `Наименование устройства Dest` and `Порт Dest`
+Use **Import plan** to convert one or more files of the same type. Installation workbooks use the `L1 links` sheet. For cable schedules, the importer scans the first 30 rows of each sheet for the [original Russian headers](README.ru.md#импорт-ик-и-кж) in any order. Switching languages does not change the import format.
 
 ## Read the report
 
 | Sheet | Contents |
 |---|---|
-| Проблемы | Links requiring attention. Opens first. |
-| Все связи | All links checked in this run, including successful matches. |
-| Устройства | Device IP, hostname, vendor, polling status and error details. |
-| Вне плана | When present, LLDP neighbors on unplanned ports and their expected location. |
+| Problems | Links requiring attention. Opens first. |
+| All | All links checked in this run, including successful matches. |
+| Devices | Device IP, hostname, vendor, polling status and error details. |
+| Unplanned | When present, LLDP neighbors on unplanned ports and their expected location. |
 
 - A failed device poll is reported separately from a missing LLDP neighbor. Check device errors before changing cabling.
 - Names are case insensitive. DNS suffixes can be removed while embedded dots such as those in `leaf-1.1-r10u34` are preserved. When multiple neighbors share a port, a matching host and port pair takes precedence.
@@ -69,6 +79,8 @@ python swcheck.py
 For a CLI-only installation use `python -m pip install -r requirements-cli.txt`. Excel and PySide6 are not required for the CLI. To preview the GUI with demo data, run `python tools/render_screens.py --show` with GUI dependencies installed.
 
 ## Workspaces and CLI
+
+Double-clicking `SWCHECK-CLI.exe` in Windows Explorer displays help and examples. Press Enter to close the window. To run checks, open PowerShell in the extracted CLI folder and start with `.\SWCHECK-CLI.exe object list`. Commands and explicit help exit without a pause.
 
 Set `SWCHECK_HOME` to a writable data directory before launching either interface. Defaults are the project directory for source runs, `%LOCALAPPDATA%\SWCHECK` for Windows builds and `$XDG_DATA_HOME/SWCHECK` or `~/.local/share/SWCHECK` for Linux builds.
 

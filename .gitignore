@@ -3,6 +3,7 @@
 integrations.json
 gitlab_state.json
 swcheck_config.json
+/language.txt
 ip.txt
 projects/
 swcheck_debug/

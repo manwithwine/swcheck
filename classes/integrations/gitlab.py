@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib import error, parse, request
 
 from app_paths import APP_DIR
+from classes.i18n import tr
 from classes.project_context import ProjectContext
 
 STATE_FILE = APP_DIR / "gitlab_state.json"
@@ -26,9 +27,9 @@ class GitLabClient:
         self.project_id = str(project_id).strip()
         self.token = token.strip()
         if not self.base_url.startswith(("http://", "https://")):
-            raise ValueError("Некорректный GitLab URL")
+            raise ValueError(tr("Некорректный GitLab URL"))
         if not self.project_id or not self.token:
-            raise ValueError("Не заполнены Project ID или token")
+            raise ValueError(tr("Не заполнены Project ID или token"))
 
     @property
     def api_base(self):
@@ -54,7 +55,7 @@ class GitLabClient:
             body = exc.read().decode("utf-8", errors="replace")
             raise GitLabError(f"GitLab HTTP {exc.code}: {body[:500]}") from exc
         except error.URLError as exc:
-            raise GitLabError(f"GitLab недоступен: {exc.reason}") from exc
+            raise GitLabError(tr("GitLab недоступен: {reason}").format(reason=exc.reason)) from exc
 
     def get_project(self):
         return self._request("GET", self.api_base)[1]
@@ -155,14 +156,14 @@ def publish_run(settings: dict, result_file: str, project: ProjectContext, *, re
     problems = summary.get("Требуют внимания", "?")
     package_page = f"{project_info.get('web_url', client.base_url)}/-/packages"
     note = (
-        f"### {'Повторная проверка' if retry else 'Проверка'} SWCHECK `{run_id}`\n\n"
-        f"- Всего связей: **{total}**\n"
-        f"- Полностью корректно: **{ok}**\n"
-        f"- Требуют внимания: **{problems}**\n"
-        f"- Устройств проверено: **{checked}**, недоступно: **{skipped}**\n"
+        f"### {tr('Повторная проверка') if retry else tr('Проверка')} SWCHECK `{run_id}`\n\n"
+        f"- {tr('Всего связей')}: **{total}**\n"
+        f"- {tr('Полностью корректно')}: **{ok}**\n"
+        f"- {tr('Требуют внимания')}: **{problems}**\n"
+        f"- {tr('Устройств проверено')}: **{checked}**, {tr('недоступно')}: **{skipped}**\n"
         f"- Package: `{package_name}` / `{package_version}`\n"
-        f"- Файл: `{result_path.name}`\n\n"
-        f"[Открыть Package Registry]({package_page})"
+        f"- {tr('Файл')}: `{result_path.name}`\n\n"
+        f"[{tr('Открыть Package Registry')}]({package_page})"
     )
 
     issue_iid = project_state.get("issue_iid")
@@ -186,7 +187,7 @@ def publish_run(settings: dict, result_file: str, project: ProjectContext, *, re
         if not issue_iid:
             issue = client.create_issue(
                 f"[SWCHECK] {project.name}",
-                f"Автоматическая история проверок SWCHECK.\n\n`{marker}`\n\n{note}",
+                f"{tr('Автоматическая история проверок SWCHECK.')}\n\n`{marker}`\n\n{note}",
             )
             issue_iid = issue.get("iid")
             issue_web_url = issue.get("web_url")

@@ -10,6 +10,8 @@ from openpyxl.utils import get_column_letter
 
 from classes.interface_matcher import InterfaceMatcher, canonical_host
 from classes import link_hints
+from classes.i18n import get_language, tr
+from classes.report_translations import display_report_text
 from classes import result_io
 from classes import reason_codes as RC
 
@@ -349,7 +351,7 @@ class ExcelHandler:
         if polled_hosts:
             flipped = self._orient_rows(df, polled_hosts)
             if flipped:
-                print(f"Развёрнуто строк (проверка со стороны коммутатора): {flipped}")
+                print(f"{tr('Развёрнуто строк (проверка со стороны коммутатора)')}: {flipped}")
         index = self._rows_by_host(df)
 
         self._populate_lldp(df, new_data, index)
@@ -499,4 +501,15 @@ class ExcelHandler:
         # Put the actionable sheet first when opening the workbook.
         if result_io.PROBLEMS in wb.sheetnames:
             wb.active = wb.sheetnames.index(result_io.PROBLEMS)
+        # Translate after formatting so classification and coloring are invariant.
+        if get_language() == "en":
+            for ws in wb.worksheets:
+                for header in ws[1]:
+                    if header.value not in ("status", "hint", "detail"):
+                        continue
+                    for row in range(2, ws.max_row + 1):
+                        cell = ws.cell(row, header.column)
+                        if isinstance(cell.value, str):
+                            cell.value = tr(cell.value) if header.value == "detail" else display_report_text(cell.value)
+                ws.title = display_report_text(ws.title)
         wb.save(file_path)
